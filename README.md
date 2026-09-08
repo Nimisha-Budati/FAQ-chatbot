@@ -1,424 +1,394 @@
-# 🤖 AI-Powered Semantic FAQ Desk & Knowledge Retrieval Chatbot
+# FAQ Chatbot
 
-An AI-powered semantic FAQ and knowledge retrieval platform built with **React, Node.js, Express, TensorFlow.js, and Universal Sentence Encoder (USE)**.
+A full-stack AI FAQ chatbot that answers questions with semantic matching. The application includes separate user and administrator experiences, PostgreSQL persistence, voice input, conversation tools, feedback monitoring, FAQ training, personal insights, and a protected global Admin Console.
 
-Unlike traditional keyword-based chatbots, this system uses **semantic similarity matching** to understand the meaning of user questions and retrieve the most relevant answers from a knowledge base. The platform includes voice input, multi-threaded conversations, authentication, analytics, feedback monitoring, settings customization, and an administrator dashboard for FAQ management and knowledge base training.
+## Feature Overview
 
----
+### Authentication and Roles
 
-# 🚀 Key Features
+- User registration and login
+- Separate User Login and Admin Login modes
+- JWT-based sessions
+- Password hashing with bcryptjs
+- `user` and `admin` roles stored in PostgreSQL
+- Admin account provisioned from environment variables
+- Admin-only API routes and global data access
+- Deleted users cannot continue using old sessions
 
-## 🧠 AI Semantic Search Engine
+### User Chat Experience
 
-* TensorFlow.js powered NLP engine
-* Universal Sentence Encoder (USE) integration
-* Semantic question matching using vector embeddings
-* Cosine similarity scoring for answer retrieval
-* Confidence-based response filtering
-* Cached FAQ embeddings for faster performance
-* Natural language query matching
+- Create multiple conversations
+- Select conversations from the sidebar
+- Rename conversations
+- Pin and unpin conversations
+- Search conversations by title or message text
+- Delete individual conversations
+- Clear the active conversation
+- Clear all local conversations from Settings
+- Automatic conversation titles
+- User-specific local conversation history
+- Quick questions shown in a new chat
+- Auto-growing message input
+- Typing indicator
+- Responsive desktop, tablet, and mobile layout
+- Mobile sidebar drawer with visible access control
+- User name shown in the responsive header
 
----
+### Chat Commands
 
-## 💬 Advanced Chat Management
+Type `/` in the message box to access these commands:
 
-* Multi-threaded conversations
-* Create and switch chat sessions
-* Rename chat threads
-* Pin important conversations
-* Delete conversations
-* Automatic chat title generation
-* User-specific conversation history
-* Persistent chat storage using LocalStorage
+- `/clear` clears the active conversation
+- `/summarize` creates a local conversation summary
+- `/help` displays application capabilities
 
----
+### Voice and Export Tools
 
-## 🎙️ Voice Recognition & Smart Input
+- Browser Speech Recognition microphone input
+- Duplicate microphone transcript protection
+- Export the active conversation as a text file
+- Export local chat data as JSON from Settings
+- Professional Lucide icons throughout the interface
 
-### Speech-to-Text Integration
+### Semantic FAQ Engine
 
-* Browser Speech Recognition API
-* Real-time voice transcription
-* One-click microphone activation
-* Automatic speech capture handling
+- TensorFlow.js Universal Sentence Encoder
+- Sentence embeddings cached in memory
+- Cosine similarity matching
+- Natural-language question matching
+- Fixed responses for greetings and common general conversation
+- Support for repeated-letter greetings such as `hi`, `hii`, and `heyy`
+- Fixed responses for farewells, thanks, help, identity, capabilities, and small talk
+- Configurable similarity threshold
+- Default threshold of above 70 percent
+- Questions at or below the threshold are marked unanswered
+- FAQ answer, confidence score, match status, and category returned to the client
 
-### Smart Input Features
+### Feedback
 
-* Auto-expanding textarea
-* Smooth scrolling support
-* Responsive message composition
-* Typing indicators
+- Helpful and Not Helpful response buttons
+- One feedback record per user and answer
+- Changing feedback updates the existing record
+- Duplicate feedback records are prevented by a PostgreSQL unique index
+- Feedback is visible to administrators in the Admin Console
 
----
+### Personal Insights
 
-## 💡 Suggested Questions
+Regular users can open **My Insights** to view their own browser chat activity:
 
-* Dynamic FAQ recommendations
-* Quick-start question prompts
-* One-click query submission
-* Improved user engagement
+- Total questions
+- Active conversation threads
+- Average answer confidence
+- Intent and category distribution
+- Match score health
+- Time filters for all time, today, seven days, and thirty days
 
----
+### Admin Console
 
-## 📊 Admin Dashboard & Analytics
+Only administrators can open **Admin Console**. It provides global application management:
 
-### FAQ Management
+- Total registered users
+- Total chat questions from all users
+- Global average confidence
+- Total FAQs
+- Total feedback records
+- Total unanswered questions
+- Satisfaction rate
+- All feedback records
+- All unanswered questions
+- User directory with roles and registration dates
+- Per-user question, feedback, and unanswered counts
+- Per-user last active time
+- FAQ creation
+- FAQ editing
+- FAQ deletion
+- FAQ search
+- Custom FAQ categories
+- FAQ training from unanswered questions
+- Automatic embedding reload after FAQ changes
+- Downloadable JSON system report
+- FAQ Engine view
+- Intelligence and analytics view
 
-* Create FAQs
-* Edit FAQs
-* Delete FAQs
-* Search FAQs
-* Dynamic category management
-* Custom user-defined categories
+### Settings and Themes
 
-### Knowledge Base Training
+- Light theme
+- Dark theme
+- Professional responsive light-theme styling
+- Persistent theme preference
+- Similarity threshold control
+- Active account information
+- Local chat-history export
+- Clear local chat-history controls
+- Responsive settings modal
 
-* View unanswered questions
-* Convert unresolved queries into FAQs
-* Automatic dataset updates
-* Knowledge base improvement workflow
+## Application Workflow
 
-### Feedback Monitoring
+1. A user registers or logs in.
+2. The user starts a conversation or selects a quick question.
+3. Greetings and common general messages receive fixed responses.
+4. Other questions are embedded by Universal Sentence Encoder.
+5. The embedding is compared with stored FAQ embeddings using cosine similarity.
+6. If the score is above the configured threshold, the best FAQ answer is returned.
+7. If the score is at or below the threshold, the question is saved in PostgreSQL as unanswered.
+8. Every authenticated chat question and response is saved for global admin analytics.
+9. Feedback is stored once per user and answer, then updated if the user changes it.
+10. An administrator can train unanswered questions into new FAQs.
+11. FAQ embeddings are rebuilt after training.
 
-* Helpful / Not Helpful tracking
-* User interaction analytics
-* Response quality monitoring
-* Feedback insights
+## Data Storage
 
-### Real-Time Engine Intelligence
+PostgreSQL is the source of truth for server-side application data.
 
-* Total query monitoring
-* Average confidence tracking
-* Active thread statistics
-* Top intent/category analysis
-* Model accuracy health monitoring
-* Real-time performance insights
+### PostgreSQL Tables
 
-### Visual Analytics
+- `users`: accounts, roles, credentials, and registration dates
+- `faqs`: questions, answers, categories, and owners
+- `chat_questions`: all authenticated chat questions, answers, confidence scores, match status, categories, and users
+- `feedback`: one feedback record per user and answer
+- `unanswered_questions`: low-confidence questions awaiting administrator training
 
-* Live KPI metric cards
-* Confidence score visualization
-* Intent distribution analytics
-* Chat activity monitoring
-* Downloadable conversation history
-* Exportable dialogue vault backups
+Browser LocalStorage stores only client-side data:
 
----
+- Conversation history
+- Active conversation ID
+- Theme preference
+- Similarity threshold preference
+- Current authentication token and user profile
 
-## ⚙️ Settings & Customization
+The old local JSON data files are not required. PostgreSQL is the active database.
 
-### User Preferences
+## Technology Stack
 
-* Dark mode
-* Light mode
-* Persistent theme preferences
-* Settings modal
-* Secure logout functionality
+### Frontend
 
-### NLP Similarity Trigger
+- React 18
+- Vite
+- Lucide React
+- CSS
+- Browser LocalStorage
+- Web Speech API
 
-* Adjustable similarity threshold
-* Precision tuning between loose and strict matching
-* LocalStorage persistence
+### Backend
 
-### Data Portability
+- Node.js
+- Express
+- PostgreSQL
+- `pg`
+- JSON Web Tokens
+- `bcryptjs`
+- CORS
+- dotenv
 
-* Export chat history as JSON
-* Downloadable dialogue vault backups
-* Offline conversation storage
+### Machine Learning
 
-### Safety Controls
+- TensorFlow.js
+- Universal Sentence Encoder
+- Vector embeddings
+- Cosine similarity
 
-* Interactive empty-state safety locks
-* Disabled actions for unavailable data
-* Visual state indicators
-
----
-
-## 🔐 Authentication & Security
-
-### User Authentication
-
-* User registration
-* User login
-* Secure session handling
-* Local credential management
-
-### Route Protection
-
-* Protected admin routes
-* Authentication middleware
-* Token validation
-* Session persistence
-
-### Data Privacy
-
-* User-specific activity tracking
-* Isolated conversation histories
-* Secure feedback storage
-* Protected telemetry records
-
----
-
-# 🏗️ Technology Stack
-
-## Frontend
-
-* React 18
-* Vite
-* HTML5
-* CSS3
-* Web Speech API
-* LocalStorage
-
-## Backend
-
-* Node.js
-* Express.js
-* JSON Data Storage
-
-## AI & Machine Learning
-
-* TensorFlow.js
-* Universal Sentence Encoder (USE)
-* Vector Embeddings
-* Cosine Similarity Matching
-
----
-
-# 📂 Project Structure
+## Project Structure
 
 ```text
-FAQ-CHATBOT/
+faq-chatbot/
 ├── backend/
 │   ├── controllers/
 │   │   └── authController.js
-│   ├── data/
-│   │   ├── faq.json
-│   │   ├── feedback.json
-│   │   ├── unanswered.json
-│   │   └── users.json
 │   ├── middleware/
 │   │   └── authMiddleware.js
-│   ├── node_modules/
 │   ├── routes/
 │   │   ├── admin.js
 │   │   └── chat.js
 │   ├── services/
 │   │   └── faqService.js
-│   ├── utils/
-│   │   └── fileHelper.js
-│   ├── package-lock.json
+│   ├── db.js
+│   ├── server.js
 │   ├── package.json
-│   └── server.js
-│
+│   └── .env
 ├── frontend/
-│   ├── node_modules/
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── AdminDashboard.jsx
-│   │   │   ├── AnalyticsDashboard.jsx
-│   │   │   ├── Auth.jsx
-│   │   │   ├── ChatWindow.jsx
-│   │   │   ├── FeedbackButtons.jsx
-│   │   │   ├── Message.jsx
-│   │   │   ├── SettingsModal.jsx
-│   │   │   ├── Sidebar.jsx
-│   │   │   ├── SuggestedQuestions.jsx
-│   │   │   ├── ThemeToggle.jsx
-│   │   │   └── TypingIndicator.jsx
 │   │   ├── hooks/
-│   │   │   └── useLocalStorage.js
 │   │   ├── services/
-│   │   │   └── api.js
-│   │   ├── App.css
 │   │   ├── App.jsx
+│   │   ├── App.css
 │   │   └── main.jsx
 │   ├── index.html
-│   ├── package-lock.json
 │   ├── package.json
 │   └── vite.config.js
-│
 ├── screenshots/
-│   ├── darkmode/
-│   │   ├── analytic_dashboard_0.png
-│   │   ├── analytic_dashboard_1.png
-│   │   ├── chat_page.png
-│   │   ├── dashboard_0.png
-│   │   ├── dashboard_1.png
-│   │   └── settings_page.png
-│   ├── lightmode/
-│   │   ├── analytic_dashboard_0.png
-│   │   ├── analytic_dashboard_1.png
-│   │   ├── chat_page.png
-│   │   ├── dashboard_0.png
-│   │   ├── dashboard_1.png
-│   │   └── settings_page.png
-│   ├── login_page.png
-│   └── register_page.png
-│
 ├── .gitignore
 └── README.md
 ```
 
----
+## Requirements
 
-# 📸 Application Screenshots
+- Node.js 18 or newer
+- PostgreSQL 14 or newer
+- npm
 
-## Authentication
+## Database Setup
 
-### Login Page
+Create a PostgreSQL database named `faq-chatbot`:
 
-![Login Page](screenshots/login_page.png)
+```sql
+CREATE DATABASE "faq-chatbot";
+```
 
-### Register Page
+## Environment Configuration
 
-![Register Page](screenshots/register_page.png)
+Create `backend/.env`:
 
----
+```env
+DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/faq-chatbot
+JWT_SECRET=replace-with-a-long-random-secret
+ADMIN_NAME=Administrator
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=replace-with-a-strong-admin-password
+```
 
-## Light Mode
+The backend creates or updates the administrator account during startup using `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
 
-### Chat Interface
+Keep `backend/.env` private. Never commit it to Git.
 
-![Chat Page](screenshots/lightmode/chat_page.png)
+## Installation
 
-### Admin Dashboard
-
-![Dashboard](screenshots/lightmode/dashboard_0.png)
-
-![Dashboard](screenshots/lightmode/dashboard_1.png)
-
-### Analytics Dashboard
-
-![Analytics](screenshots/lightmode/analytic_dashboard_0.png)
-
-![Analytics](screenshots/lightmode/analytic_dashboard_1.png)
-
-### Settings Page
-
-![Settings](screenshots/lightmode/settings_page.png)
-
----
-
-## Dark Mode
-
-### Chat Interface
-
-![Chat Page](screenshots/darkmode/chat_page.png)
-
-### Admin Dashboard
-
-![Dashboard](screenshots/darkmode/dashboard_0.png)
-
-![Dashboard](screenshots/darkmode/dashboard_1.png)
-
-### Analytics Dashboard
-
-![Analytics](screenshots/darkmode/analytic_dashboard_0.png)
-
-![Analytics](screenshots/darkmode/analytic_dashboard_1.png)
-
-### Settings Page
-
-![Settings](screenshots/darkmode/settings_page.png)
-
----
-
-# ⚙️ AI Workflow
-
-1. User submits a natural language question.
-2. Universal Sentence Encoder generates a dense vector embedding.
-3. Pre-computed FAQ embeddings are parsed from memory.
-4. Cosine similarity is calculated between incoming and stored vectors.
-5. The system filters results against the configured similarity threshold.
-6. The highest confidence match is selected.
-7. If the score meets the threshold, the verified answer is returned.
-8. Otherwise, the query is logged as an unanswered inquiry for administrator review and future training.
-
----
-
-# ⚙️ Installation
-
-## Install Backend Dependencies
+Install backend dependencies:
 
 ```bash
+cd backend
 npm install
 ```
 
-## Install Frontend Dependencies
+Install frontend dependencies:
 
 ```bash
 cd frontend
 npm install
 ```
 
----
+## Run the Application
 
-# ▶️ Running the Application
-
-## Start Backend Server
+Start the backend in one terminal:
 
 ```bash
+cd backend
 npm run dev
 ```
 
-## Start Frontend Server
-
-```bash
-cd frontend
-npm run dev
-```
-
----
-
-# 🌐 Application Access
+The backend API runs at:
 
 ```text
-http://localhost:3000
+http://localhost:3000/api
 ```
 
-Recommended browsers:
+Start the frontend in another terminal:
 
-* Google Chrome
-* Microsoft Edge
+```bash
+cd frontend
+npm run dev -- --port 5173
+```
 
----
+Open the application at:
 
-# 👩‍💻 Internship Project
+```text
+http://localhost:5173
+```
 
-Developed as part of a Web Development Internship Program, demonstrating:
+## Login Modes
 
-* Full-Stack Development
-* React Application Development
-* REST API Design
-* Authentication Systems
-* TensorFlow.js Integration
-* Semantic Search Implementation
-* Speech Recognition
-* Dashboard Development
-* Responsive UI Design
-* CRUD Operations
+### User Login
 
+Use User Login to register and access personal chat, feedback, and My Insights.
 
-## ⭐ Highlights
+### Admin Login
 
-✅ Semantic Search FAQ System
-✅ TensorFlow.js & Universal Sentence Encoder Integration
-✅ Cosine Similarity Matching
-✅ Voice Recognition Support
-✅ Multi-Threaded Chat Management
-✅ Authentication & Session Management
-✅ Admin Dashboard with Analytics
-✅ FAQ CRUD Operations
-✅ Dynamic Category Management
-✅ Custom User-Defined Categories
-✅ User Feedback Tracking
-✅ Suggested Questions Engine
-✅ Dark/Light Theme Support
-✅ Adjustable NLP Similarity Trigger
-✅ Dialogue Vault Backup Portability
-✅ Exportable Chat History
-✅ Responsive User Interface
-✅ Local JSON Database Storage
-✅ Knowledge Base Training Workflow
+Use Admin Login with the credentials configured in `backend/.env`.
+
+Administrators can access global analytics, the user directory, FAQ management, feedback, unanswered questions, training, and report export.
+
+Regular users cannot access administrator routes.
+
+## FAQ Training Workflow
+
+1. Log in with User Login.
+2. Ask a question that is not answered confidently.
+3. The question is saved in the PostgreSQL `unanswered_questions` table.
+4. Log in with Admin Login.
+5. Open **Admin Console**.
+6. Open **FAQ Engine**.
+7. Select the unanswered question.
+8. Enter the answer and category.
+9. Select **Train and Clear Log**.
+10. The FAQ is stored in PostgreSQL and the semantic embeddings reload.
+
+## Useful Commands
+
+Run the backend in development mode:
+
+```bash
+cd backend
+npm run dev
+```
+
+Run the backend in production mode:
+
+```bash
+cd backend
+npm start
+```
+
+Build the frontend:
+
+```bash
+cd frontend
+npm run build
+```
+
+Preview the production frontend:
+
+```bash
+cd frontend
+npm run preview
+```
+
+## Screenshot Naming Convention
+
+Use lowercase names with hyphens for new screenshots:
+
+```text
+screenshots/
+├── auth-login.png
+├── auth-register.png
+├── user-chat-light.png
+├── user-chat-dark.png
+├── user-insights-light.png
+├── user-insights-dark.png
+├── admin-console-light.png
+├── admin-console-dark.png
+├── admin-analytics-light.png
+├── admin-analytics-dark.png
+├── settings-light.png
+└── settings-dark.png
+```
+
+Naming rules:
+
+- Use lowercase letters.
+- Separate words with hyphens.
+- Start with `auth`, `user`, `admin`, or `settings`.
+- Add `light` or `dark` for theme-specific screenshots.
+- Use `.png` format.
+
+Existing screenshots do not need to be renamed. Use the convention above for new screenshots.
+
+## Security
+
+- Never commit `backend/.env`.
+- Use a long random `JWT_SECRET`.
+- Use a strong PostgreSQL password.
+- Keep administrator credentials private.
+- Admin routes require the `admin` role.
+- Stale sessions for deleted users are rejected.
+- Do not commit passwords, tokens, or private credentials.
+
