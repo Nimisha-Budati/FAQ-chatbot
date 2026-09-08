@@ -1,17 +1,16 @@
 import React from 'react';
 import FeedbackButtons from './FeedbackButtons.jsx';
+import { Bot, UserRound } from 'lucide-react';
 export default function Message({ message, onFeedback }) {
   const isUser = message.sender === 'user';
   return (
     <div className={`message ${isUser ? 'user-message' : 'bot-message'}`}>
-      {/* White User Icon SVG for User, 🤖 for AI Engine */}
+      {/* Distinct avatars keep speaker identity clear. */}
       <div className="avatar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         {isUser ? (
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="#ffffff">
-            <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
-          </svg>
+          <UserRound size={18} strokeWidth={2} />
         ) : (
-          '🤖'
+          <Bot size={18} strokeWidth={1.8} />
         )}
       </div>
       <div className="message-content-wrapper">

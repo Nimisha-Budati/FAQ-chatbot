@@ -6,6 +6,7 @@ import adminRouter from './routes/admin.js';
 import { faqService } from './services/faqService.js';
 import { registerUser, loginUser } from './controllers/authController.js';
 import { verifyToken } from './middleware/authMiddleware.js';
+import { initializeDatabase } from './db.js';
 dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -20,7 +21,8 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Internal Server Error' });
 });
 console.log('Initializing AI Semantic Matching System...');
-faqService.initialize()
+initializeDatabase()
+  .then(() => faqService.initialize())
   .then(() => {
     app.listen(PORT, () => {
       console.log(`=================================================`);

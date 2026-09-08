@@ -3,12 +3,16 @@ import { faqService } from '../services/faqService.js';
 const router = express.Router();
 router.post('/query', async (req, res) => {
   try {
-    const { message } = req.body;
+    const { message, threshold } = req.body;
     const currentUserId = req.user?.userId;
     if (!message || message.trim() === '') {
       return res.status(400).json({ error: 'Message payload is mandatory.' });
     }
-    const result = await faqService.matchQuestion(message, currentUserId);
+    const requestedThreshold = Number(threshold);
+    const safeThreshold = Number.isFinite(requestedThreshold)
+      ? Math.min(100, Math.max(0, requestedThreshold))
+      : 70;
+    const result = await faqService.matchQuestion(message, currentUserId, safeThreshold);
     return res.json(result);
   } catch (error) {
     console.error('Error handling chat inquiry processing query:', error);

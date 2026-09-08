@@ -1,12 +1,6 @@
 import express from 'express';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { readJsonFile, writeJsonFile } from '../utils/fileHelper.js';
 import { faqService } from '../services/faqService.js';
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FAQ_PATH = path.resolve(__dirname, '../data/faq.json');
-const UNANSWERED_PATH = path.resolve(__dirname, '../data/unanswered.json');
-const FEEDBACK_PATH = path.resolve(__dirname, '../data/feedback.json');
+import { query } from '../db.js';
 const router = express.Router();
 router.get('/metrics', async (req, res) => {
   try {
@@ -14,20 +8,20 @@ router.get('/metrics', async (req, res) => {
       return res.status(401).json({ error: 'Unauthorized: Missing session identification.' });
     }
     const currentUserId = req.user.userId;
-    const allFaqs = await readJsonFile(FAQ_PATH, []);
-    const allFeedback = await readJsonFile(FEEDBACK_PATH, []);
-    const allUnanswered = await readJsonFile(UNANSWERED_PATH, []);
-    const userFaqs = allFaqs.filter(f => f.userId === currentUserId);
-    const userFeedback = allFeedback.filter(f => f.userId === currentUserId);
-    const userUnanswered = allUnanswered
-      .map((log, originalLogIndex) => ({ ...log, originalLogIndex }))
-      .filter(u => u.userId === currentUserId);
-    const helpfulCount = userFeedback.filter(f => f.feedback === 'helpful' || f.feedbackType === 'helpful').length;
+    const [faqResult, feedbackResult, unansweredResult] = await Promise.all([
+      query('SELECT COUNT(*)::int AS count FROM faqs WHERE user_id = $1', [currentUserId]),
+      query('SELECT feedback FROM feedback WHERE user_id = $1', [currentUserId]),
+      query(`SELECT id, query, detected_confidence AS "detectedConfidence", user_id AS "userId", created_at AS timestamp
+             FROM unanswered_questions WHERE user_id = $1 ORDER BY id`, [currentUserId])
+    ]);
+    const userFeedback = feedbackResult.rows;
+    const userUnanswered = unansweredResult.rows;
+    const helpfulCount = userFeedback.filter(f => f.feedback === 'helpful').length;
     const satisfactionRate = userFeedback.length > 0 
       ? Math.round((helpfulCount / userFeedback.length) * 100) 
       : 100;
     res.json({
-      totalFAQs: userFaqs.length,
+      totalFAQs: faqResult.rows[0].count,
       totalFeedback: userFeedback.length,
       unansweredCount: userUnanswered.length,
       satisfactionRate,
@@ -41,11 +35,10 @@ router.get('/metrics', async (req, res) => {
 router.get('/faq/all', async (req, res) => {
   try {
     const currentUserId = req.user.userId;
-    const allFaqs = await readJsonFile(FAQ_PATH, []);
-    const userFaqs = allFaqs
-      .map((faq, originalIndex) => ({ ...faq, originalIndex }))
-      .filter(f => f.userId === currentUserId);
-    res.json(userFaqs);
+    const allFaqs = await query(`SELECT id, question, answer, category, user_id AS "userId"
+                                 FROM faqs ORDER BY id`);
+    res.json(allFaqs.rows.map((faq, originalIndex) => ({ ...faq, originalIndex }))
+      .filter(faq => faq.userId === currentUserId));
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve active knowledge stream.' });
   }
@@ -53,9 +46,10 @@ router.get('/faq/all', async (req, res) => {
 router.get('/feedback/all', async (req, res) => {
   try {
     const currentUserId = req.user.userId;
-    const allFeedback = await readJsonFile(FEEDBACK_PATH, []);
-    const userFeedback = allFeedback.filter(f => f.userId === currentUserId);
-    res.json(userFeedback.reverse()); // Show newest feedback first
+    const result = await query(`SELECT message_id AS "messageId", query, answer, feedback,
+                       user_id AS "userId", created_at AS timestamp
+                  FROM feedback WHERE user_id = $1 ORDER BY id DESC`, [currentUserId]);
+    res.json(result.rows);
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve user telemetry logs.' });
   }
@@ -69,14 +63,10 @@ router.post('/faq/add', async (req, res) => {
     if (!question?.trim() || !answer?.trim()) {
       return res.status(400).json({ error: 'Question and Answer fields required.' });
     }
-    const faqs = await readJsonFile(FAQ_PATH, []);
-    faqs.push({ 
-      question: question.trim(), 
-      answer: answer.trim(), 
-      category: category,
-      userId: currentUserId 
-    });
-    await writeJsonFile(FAQ_PATH, faqs);
+    await query(
+      'INSERT INTO faqs (question, answer, category, user_id) VALUES ($1, $2, $3, $4)',
+      [question.trim(), answer.trim(), category, currentUserId]
+    );
     await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
@@ -88,14 +78,15 @@ router.put('/faq/update/:index', async (req, res) => {
     const originalIndex = parseInt(req.params.index, 10);
     const { question, answer, category } = req.body;
     const currentUserId = req.user.userId;
-    const faqs = await readJsonFile(FAQ_PATH, []);
-    if (!faqs[originalIndex] || faqs[originalIndex].userId !== currentUserId) {
+    const allFaqs = await query('SELECT id, user_id FROM faqs ORDER BY id');
+    const faq = allFaqs.rows[originalIndex];
+    if (!faq || faq.user_id !== currentUserId) {
       return res.status(403).json({ error: 'Unauthorized mutation on target resource.' });
     }
-    faqs[originalIndex].question = question.trim();
-    faqs[originalIndex].answer = answer.trim();
-    faqs[originalIndex].category = category || "General";
-    await writeJsonFile(FAQ_PATH, faqs);
+    await query(
+      'UPDATE faqs SET question = $1, answer = $2, category = $3 WHERE id = $4 AND user_id = $5',
+      [question.trim(), answer.trim(), category || 'General', faq.id, currentUserId]
+    );
     await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
@@ -106,28 +97,29 @@ router.delete('/faq/delete/:index', async (req, res) => {
   try {
     const originalIndex = parseInt(req.params.index, 10);
     const currentUserId = req.user.userId;
-    let faqs = await readJsonFile(FAQ_PATH, []);
-    if (!faqs[originalIndex] || faqs[originalIndex].userId !== currentUserId) {
+    const allFaqs = await query('SELECT id, user_id FROM faqs ORDER BY id');
+    const faq = allFaqs.rows[originalIndex];
+    if (!faq || faq.user_id !== currentUserId) {
       return res.status(403).json({ error: 'Unauthorized to evict target element.' });
     }
-    faqs.splice(originalIndex, 1);
-    await writeJsonFile(FAQ_PATH, faqs);
+    await query('DELETE FROM faqs WHERE id = $1 AND user_id = $2', [faq.id, currentUserId]);
     await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed removing element from disk array.' });
   }
 });
-router.delete('/unanswered/delete/:index', async (req, res) => {
+router.delete('/unanswered/delete/:id', async (req, res) => {
   try {
-    const originalLogIndex = parseInt(req.params.index, 10);
+    const logId = parseInt(req.params.id, 10);
     const currentUserId = req.user.userId;
-    let unansweredList = await readJsonFile(UNANSWERED_PATH, []);
-    if (!unansweredList[originalLogIndex] || unansweredList[originalLogIndex].userId !== currentUserId) {
+    const result = await query(
+      'DELETE FROM unanswered_questions WHERE id = $1 AND user_id = $2 RETURNING id',
+      [logId, currentUserId]
+    );
+    if (result.rowCount === 0) {
       return res.status(403).json({ error: 'Unauthorized log access.' });
     }
-    unansweredList.splice(originalLogIndex, 1);
-    await writeJsonFile(UNANSWERED_PATH, unansweredList);
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed removing latent failure records.' });

@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Message from './Message.jsx';
 import SuggestedQuestions from './SuggestedQuestions.jsx';
 import TypingIndicator from './TypingIndicator.jsx';
+import { Download, Mic, Send, Square, Zap } from 'lucide-react';
 const COMMANDS = [
   { label: '/clear', desc: 'Clear all messages in this session window' },
   { label: '/summarize', desc: 'Generate an instant internal summary of this chat' },
@@ -13,6 +14,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
   const textareaRef = useRef(null);
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef(null);
+  const lastTranscriptRef = useRef('');
   const [showCommands, setShowCommands] = useState(false);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   useEffect(() => {
@@ -69,10 +71,25 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
       rec.continuous = false;
       rec.interimResults = false;
       rec.lang = 'en-US';
-      rec.onstart = () => { setIsListening(true); };
+      rec.onstart = () => {
+        lastTranscriptRef.current = '';
+        setIsListening(true);
+      };
       rec.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        setInput(prev => prev ? `${prev} ${transcript}` : transcript);
+        let transcript = '';
+        for (let index = event.resultIndex; index < event.results.length; index += 1) {
+          if (event.results[index].isFinal) {
+            transcript += event.results[index][0].transcript;
+          }
+        }
+        const normalizedTranscript = transcript.trim().toLowerCase();
+        if (!normalizedTranscript || normalizedTranscript === lastTranscriptRef.current) return;
+        lastTranscriptRef.current = normalizedTranscript;
+        setInput(prev => {
+          const currentInput = prev.trim();
+          if (currentInput.toLowerCase().endsWith(normalizedTranscript)) return prev;
+          return currentInput ? `${currentInput} ${transcript.trim()}` : transcript.trim();
+        });
       };
       rec.onerror = (err) => {
         console.error("Speech API error encountered:", err.error);
@@ -190,7 +207,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
             bottom: calc(100% - 2px) !important;
           }
           .chat-textarea-input {
-            padding: 10px 105px 10px 12px !important; /* Kept aligned with right-padding update */
+            padding: 10px 120px 10px 12px !important;
             font-size: 0.9rem !important;
           }
           .form-disclaimer-text {
@@ -224,7 +241,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
             onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)'}
             onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)'}
           >
-            📥 Export
+            <Download size={14} /> Export
           </button>
         )}
       </div>
@@ -260,7 +277,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
             display: 'flex', flexDirection: 'column'
           }}>
             <div style={{ padding: '0.25rem 1rem', fontSize: '0.75rem', color: '#666', textTransform: 'uppercase', fontWeight: 'bold', borderBottom: '1px solid #222', marginBottom: '4px' }}>
-              ⚡ Quick System Actions
+              <Zap size={14} /> Quick System Actions
             </div>
             {COMMANDS.map((cmd, idx) => {
               const isSelected = idx === selectedCommandIndex;
@@ -302,11 +319,11 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
               outline: 'none',
               fontSize: '0.95rem',
               resize: 'none',
-              boxSizing: 'border-box'
+              boxSizing: 'border-box',
+              paddingRight: '120px'
             }}
           />
-          {/* 🛠️ CHANGED: Set zIndex layer index and nudged right value to avoid overlap with textarea scroll tracks */}
-          <div className="input-actions-cluster" style={{ position: 'absolute', right: '12px', display: 'flex', alignItems: 'center', gap: '6px', zIndex: '10' }}>
+          <div className="input-actions-cluster" style={{ position: 'absolute', right: '8px', display: 'flex', alignItems: 'center', gap: '6px', zIndex: '10', background: '#1c1c22', borderRadius: '8px', padding: '2px 0 2px 4px' }}>
             <button 
               type="button"
               className={`voice-mic-btn-premium ${isListening ? 'mic-pulse-active' : ''}`}
@@ -326,11 +343,9 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
               }}
             >
               {isListening ? (
-                <span className="mic-stop-square" style={{ width: '10px', height: '10px', background: '#fff', display: 'block', borderRadius: '1px' }}></span>
+                <Square size={11} fill="currentColor" />
               ) : (
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                  <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z"/>
-                </svg>
+                <Mic size={19} />
               )}
             </button>
             <button 
@@ -350,9 +365,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
                 opacity: (!input.trim() || isLoading) ? 0.4 : 1
               }}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
-              </svg>
+              <Send size={16} />
             </button>
           </div>
         </form>

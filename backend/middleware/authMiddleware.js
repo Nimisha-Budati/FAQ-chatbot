@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
+import { query } from '../db.js';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_faq_chatbot_key_2026';
-export const verifyToken = (req, res, next) => {
+export const verifyToken = async (req, res, next) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
   if (!token) {
@@ -8,6 +9,10 @@ export const verifyToken = (req, res, next) => {
   }
   try {
     const verified = jwt.verify(token, JWT_SECRET);
+    const userResult = await query('SELECT id FROM users WHERE id = $1', [verified.userId]);
+    if (userResult.rowCount === 0) {
+      return res.status(401).json({ error: "Session user no longer exists. Please register or log in again." });
+    }
     req.user = verified; 
     next();
   } catch (error) {

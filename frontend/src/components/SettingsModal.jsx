@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Download, Moon, Settings, Sun, Trash2, X } from 'lucide-react';
 export default function SettingsModal({ 
   user, 
   theme, 
@@ -44,8 +45,8 @@ export default function SettingsModal({
       }} onClick={(e) => e.stopPropagation()}>     
         {/* HEADER SECTION */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '600', letterSpacing: '-0.025em' }}>⚙️ Client Application Settings</h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1.2rem', opacity: 0.7 }}>✕</button>
+          <h2 style={{ margin: 0, fontSize: '1.3rem', fontWeight: '600', letterSpacing: '-0.025em', display: 'flex', alignItems: 'center', gap: '8px' }}><Settings size={19} /> Client Application Settings</h2>
+          <button onClick={onClose} aria-label="Close settings" style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1.2rem', opacity: 0.7 }}><X size={18} /></button>
         </div>
         <hr style={{ borderColor: theme === 'dark' ? '#22222a' : '#f3f4f6', marginBottom: '1.25rem', marginX: 0 }} />
         {/* SECTION 1: ACCOUNT CONTEXT PROFILE */}
@@ -64,12 +65,12 @@ export default function SettingsModal({
               onClick={() => theme !== 'light' && onToggleTheme()}
               style={{
                 flex: 1, padding: '0.55rem', borderRadius: '8px', 
-                border: theme === 'light' ? '1px solid #4f46e5' : `1px solid ${theme === 'dark' ? '#2a2a35' : '#d1d5db'}`,
-                background: theme === 'light' ? '#4f46e5' : 'transparent', color: theme === 'light' ? '#fff' : 'inherit',
+                border: theme === 'light' ? '1px solid #0f766e' : `1px solid ${theme === 'dark' ? '#2a2a35' : '#d1d5db'}`,
+                background: theme === 'light' ? '#0f766e' : 'transparent', color: theme === 'light' ? '#fff' : 'inherit',
                 cursor: 'pointer', fontWeight: '500', fontSize: '0.85rem'
               }}
             >
-              ☀️ Light View
+              <Sun size={15} /> Light View
             </button>
             <button 
               onClick={() => theme !== 'dark' && onToggleTheme()}
@@ -80,7 +81,7 @@ export default function SettingsModal({
                 cursor: 'pointer', fontWeight: '500', fontSize: '0.85rem'
               }}
             >
-              🌙 Jet Dark
+              <Moon size={15} /> Jet Dark
             </button>
           </div>
         </div>
@@ -88,7 +89,7 @@ export default function SettingsModal({
         <div style={{ marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <label style={{ fontSize: '0.75rem', color: '#888', textTransform: 'uppercase', fontWeight: '700', letterSpacing: '0.05em' }}>NLP Similarity Trigger</label>
-            <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#4f46e5' }}>{similarityThreshold}%</span>
+            <span style={{ fontSize: '0.8rem', fontWeight: '700', color: theme === 'light' ? '#0f766e' : '#4f46e5' }}>{similarityThreshold}%</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: '0.4rem' }}>
             <input 
@@ -97,7 +98,7 @@ export default function SettingsModal({
               max="95" 
               value={similarityThreshold} 
               onChange={handleThresholdChange}
-              style={{ width: '100%', accentColor: '#4f46e5', cursor: 'pointer' }}
+              style={{ width: '100%', accentColor: theme === 'light' ? '#0f766e' : '#4f46e5', cursor: 'pointer' }}
             />
             <span style={{ fontSize: '0.7rem', color: '#6b7280', marginTop: '4px' }}>
               Lowering matching metrics handles ambiguous queries; higher values protect strict accuracy levels.
@@ -119,7 +120,7 @@ export default function SettingsModal({
               fontWeight: '500', marginTop: '0.4rem', fontSize: '0.85rem', opacity: allChats?.length > 0 ? 1 : 0.5
             }}
           >
-            📥 Export Dialogue Vault (.json)
+            <Download size={15} /> Export Dialogue Vault (.json)
           </button>
         </div>
         {/* SECTION 5: DESTRUCTIVE STORAGE DANGER REGION */}
@@ -141,7 +142,7 @@ export default function SettingsModal({
             onMouseEnter={(e) => e.target.style.background = 'rgba(239, 68, 68, 0.15)'}
             onMouseLeave={(e) => e.target.style.background = theme === 'dark' ? 'rgba(239, 68, 68, 0.05)' : 'rgba(239, 68, 68, 0.02)'}
           >
-            🗑️ Wipe Local Chat Cache Registers
+            <Trash2 size={15} /> Wipe Local Chat Cache Registers
           </button>
         </div>
       </div>

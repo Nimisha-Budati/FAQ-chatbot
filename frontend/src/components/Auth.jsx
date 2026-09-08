@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AlertTriangle, Sparkles, UserPlus } from 'lucide-react';
 export default function Auth({ onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -45,11 +46,11 @@ export default function Auth({ onAuthSuccess }) {
         boxShadow: '0 8px 32px rgba(0,0,0,0.4)', width: '100%', maxWidth: '400px'
       }}>
         <h2 style={{ textAlign: 'center', marginBottom: '1.5rem', fontWeight: '600' }}>
-          {isLogin ? '✨ Welcome Back' : '🚀 Create Account'}
+          {isLogin ? <><Sparkles size={18} /> Welcome Back</> : <><UserPlus size={18} /> Create Account</>}
         </h2>
         {error && (
           <div style={{ background: 'rgba(239,68,68,0.15)', color: '#ef4444', padding: '0.75rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.9rem' }}>
-            ⚠️ {error}
+            <AlertTriangle size={15} /> {error}
           </div>
         )}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

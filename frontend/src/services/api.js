@@ -9,10 +9,13 @@ const getAuthHeaders = () => {
 };
 export const api = {
   async sendQuery(message, languageCode = 'en-US') {
+    const storedThreshold = localStorage.getItem('ai_vector_threshold');
+    const parsedThreshold = storedThreshold === null ? NaN : Number(storedThreshold);
+    const threshold = Number.isFinite(parsedThreshold) ? parsedThreshold * 100 : 70;
     const response = await fetch(`${BASE_URL}/chat/query`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ message, languageCode }),
+      body: JSON.stringify({ message, languageCode, threshold }),
     });
     if (response.status === 401 || response.status === 403) return { authError: true };
     if (!response.ok) throw new Error('Network failure in processing chatbot query.');
@@ -24,6 +27,7 @@ export const api = {
       headers: getAuthHeaders(),
       body: JSON.stringify({ messageId, query, answer, feedback: feedbackType }),
     });
+    if (response.status === 401 || response.status === 403) return { authError: true };
     if (!response.ok) throw new Error('Network failure mapping analytics feedback.');
     return response.json();
   },

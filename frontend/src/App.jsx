@@ -7,6 +7,7 @@ import AdminDashboard from './components/AdminDashboard.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import { useLocalStorage } from './hooks/useLocalStorage.js';
 import { api } from './services/api.js';
+import { BarChart3, Bot, PanelLeft } from 'lucide-react';
 export default function App() {
   const [token, setToken] = useLocalStorage('ai_faq_token', null);
   const [user, setUser] = useLocalStorage('ai_faq_user', null);
@@ -15,9 +16,17 @@ export default function App() {
   const [theme, setTheme] = useLocalStorage('ai_faq_theme', 'dark');
   const [suggestions, setSuggestions] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => (
+    typeof window === 'undefined' || window.innerWidth > 768
+  ));
   const [isAdminOpen, setIsAdminOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 768px)');
+    const handleViewportChange = (event) => setIsSidebarOpen(!event.matches);
+    mediaQuery.addEventListener('change', handleViewportChange);
+    return () => mediaQuery.removeEventListener('change', handleViewportChange);
+  }, []);
   useEffect(() => {
     const openSettings = () => setIsSettingsOpen(true);
     window.addEventListener('open-ai-settings', openSettings);
@@ -53,6 +62,12 @@ export default function App() {
     setChats(prev => prev.filter(c => c.userId !== currentUserId));
     setActiveChatId(null);
   };
+  const handleClearChat = (chatId) => {
+    setChats(prev => prev.map(chat => chat.id === chatId
+      ? { ...chat, messages: [], updatedAt: new Date().toISOString() }
+      : chat
+    ));
+  };
   const handleSendMessage = async (text, currentLanguageCode = 'en-US') => {
     if (!activeChatId) return;
     const userMessage = { id: `msg_${Date.now()}_u`, sender: 'user', text, timestamp: new Date().toISOString() };
@@ -82,8 +97,26 @@ export default function App() {
         timestamp: responseData.timestamp || new Date().toISOString(),
         userQuery: text 
       };
+      if (responseData.matched === false) {
+        window.dispatchEvent(new CustomEvent('unanswered-recorded'));
+      }
       setChats(prev => prev.map(c => c.id === activeChatId ? { ...c, messages: [...c.messages, botMessage], updatedAt: new Date().toISOString() } : c));
-    } catch (err) { console.error('Failed parsing AI reply streams:', err); }
+    } catch (err) {
+      console.error('Failed parsing AI reply streams:', err);
+      const errorMessage = {
+        id: `msg_${Date.now()}_error`,
+        sender: 'bot',
+        text: 'I could not reach the local chatbot service. Please check that the backend is running and try again.',
+        category: 'System',
+        confidence: 0,
+        timestamp: new Date().toISOString(),
+        userQuery: text
+      };
+      setChats(prev => prev.map(c => c.id === activeChatId
+        ? { ...c, messages: [...c.messages, errorMessage], updatedAt: new Date().toISOString() }
+        : c
+      ));
+    }
     finally { setIsLoading(false); }
   };
   const handleFeedback = async (messageId, query, answer, feedbackType) => {
@@ -105,7 +138,12 @@ export default function App() {
         }
       }
       const safeQuery = realQuery || "User Chat Query Inquiry";    
-      await api.submitFeedback(messageId, safeQuery, answer, feedbackType); 
+      const feedbackResult = await api.submitFeedback(messageId, safeQuery, answer, feedbackType);
+      if (feedbackResult?.authError) {
+        handleLogout();
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('feedback-recorded'));
     } catch (err) { 
       console.error("Could not send feedback payloads:", err); 
     }
@@ -137,7 +175,12 @@ export default function App() {
             font-size: 0.95rem !important;
           }
           .user-session-badge {
-            display: none !important;
+            display: block !important;
+            max-width: 112px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 0.65rem !important;
           }
           .header-actions-panel {
             gap: 4px !important;
@@ -170,6 +213,7 @@ export default function App() {
             <button 
               className="mobile-hamburger-btn" 
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              aria-label="Open conversation sidebar"
               style={{
                 display: 'none',
                 background: 'transparent',
@@ -181,22 +225,22 @@ export default function App() {
                 marginRight: '2px'
               }}
             >
-              ☰
+              <PanelLeft size={20} />
               <style>{`@media (max-width: 768px) { .mobile-hamburger-btn { display: block !important; } }`}</style>
             </button>         
-            <div className="brand-logo-glow" style={{ fontSize: '1.2rem' }}>🤖</div>
+            <div className="brand-logo-glow" style={{ fontSize: '1.2rem' }}><Bot size={20} strokeWidth={1.8} /></div>
             <div className="brand-text-wrapper" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <h1 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '600', color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>AI FAQ Engine</h1>
               <span className="user-session-badge" style={{ fontSize: '0.75rem', color: '#888' }}>Active Session: <strong>{user?.name || 'User'}</strong></span>
             </div>
           </div>
           <div className="header-actions-panel" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-            <button className="nav-action-btn" onClick={() => setIsAdminOpen(true)} style={{ background: '#202123', border: '1px solid #3a3a45', color: '#fff', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', cursor: 'pointer', fontWeight: '500', whiteSpace: 'nowrap' }}>📊 Admin Panel</button>
+            <button className="nav-action-btn" onClick={() => setIsAdminOpen(true)} style={{ background: '#202123', border: '1px solid #3a3a45', color: '#fff', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', cursor: 'pointer', fontWeight: '500', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }}><BarChart3 size={15} /> Admin Panel</button>
             <button className="nav-action-btn" onClick={handleLogout} style={{ background: 'transparent', border: 'none', color: '#a0a0a0', padding: '8px 6px', borderRadius: '6px', fontSize: '0.8rem', cursor: 'pointer' }}>Logout</button>
             <ThemeToggle theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
           </div>
         </header>
-        <ChatWindow chat={activeChat} onSendMessage={handleSendMessage} suggestions={suggestions} isLoading={isLoading} onFeedback={handleFeedback} />
+        <ChatWindow chat={activeChat} onSendMessage={handleSendMessage} suggestions={suggestions} isLoading={isLoading} onFeedback={handleFeedback} onClearChat={handleClearChat} />
       </main>
       {isAdminOpen && <AdminDashboard chats={chats} onClose={() => setIsAdminOpen(false)} />}    
       {isSettingsOpen && (
