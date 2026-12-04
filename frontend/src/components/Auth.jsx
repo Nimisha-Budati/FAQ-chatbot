@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertTriangle, Sparkles, UserPlus } from 'lucide-react';
 export default function Auth({ onAuthSuccess }) {
   const [isLogin, setIsLogin] = useState(true);
+  const [authMode, setAuthMode] = useState('user');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -12,9 +13,10 @@ export default function Auth({ onAuthSuccess }) {
     setError('');
     setLoading(true);
     const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
-    const payload = isLogin ? { email, password } : { email, password, name };
+    const payload = isLogin ? { email, password, mode: authMode } : { email, password, name };
+    const API_HOST = import.meta.env.VITE_API_HOST || 'http://localhost:3000';
     try {
-      const response = await fetch(`http://localhost:3000${endpoint}`, {
+      const response = await fetch(`${API_HOST}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -46,7 +48,9 @@ export default function Auth({ onAuthSuccess }) {
         boxShadow: '0 8px 32px rgba(0,0,0,0.4)', width: '100%', maxWidth: '400px'
       }}>
         <h2 style={{ textAlign: 'center', marginBottom: '1.5rem', fontWeight: '600' }}>
-          {isLogin ? <><Sparkles size={18} /> Welcome Back</> : <><UserPlus size={18} /> Create Account</>}
+          {isLogin
+            ? <><Sparkles size={18} /> {authMode === 'admin' ? 'Admin Login' : 'Welcome Back'}</>
+            : <><UserPlus size={18} /> Create Account</>}
         </h2>
         {error && (
           <div style={{ background: 'rgba(239,68,68,0.15)', color: '#ef4444', padding: '0.75rem', borderRadius: '8px', marginBottom: '1rem', fontSize: '0.9rem' }}>
@@ -84,7 +88,7 @@ export default function Auth({ onAuthSuccess }) {
             padding: '0.75rem', borderRadius: '8px', border: 'none', background: '#4f46e5',
             color: '#fff', fontWeight: '600', cursor: 'pointer', transition: 'opacity 0.2s'
           }}>
-            {loading ? 'Processing...' : isLogin ? 'Login' : 'Sign Up'}
+            {loading ? 'Processing...' : isLogin ? `${authMode === 'admin' ? 'Admin ' : ''}Login` : 'Sign Up'}
           </button>
         </form>
         <p style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.9rem', color: '#aaa' }}>
@@ -96,6 +100,15 @@ export default function Auth({ onAuthSuccess }) {
             {isLogin ? 'Sign Up' : 'Login'}
           </span>
         </p>
+        {isLogin && (
+          <button
+            type="button"
+            onClick={() => setAuthMode(authMode === 'user' ? 'admin' : 'user')}
+            style={{ width: '100%', marginTop: '0.5rem', padding: '0.6rem', border: '1px solid #475569', borderRadius: '8px', background: 'transparent', color: '#94a3b8', cursor: 'pointer' }}
+          >
+            {authMode === 'user' ? 'Switch to Admin Login' : 'Switch to User Login'}
+          </button>
+        )}
       </div>
     </div>
   );

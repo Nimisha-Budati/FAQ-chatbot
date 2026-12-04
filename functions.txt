@@ -1,0 +1,251 @@
+FAQ CHATBOT - IMPLEMENTED FEATURES
+==================================
+
+PROJECT SUMMARY
+---------------
+
+FAQ Chatbot is a full-stack, authenticated application with a React/Vite frontend
+and Node.js/Express/PostgreSQL backend. It combines fixed conversational responses,
+Gemini embeddings for semantic retrieval, Gemini Flash RAG answer generation,
+and indexed PDF document question answering.
+
+The default generative model is gemini-2.5-flash. The implementation verifies the
+configured model at startup and then tries:
+1. gemini-2.5-flash
+2. gemini-3.5-flash-lite
+3. gemini-3.5-flash
+unless GEMINI_MODEL or the fallback list behavior is changed in source configuration.
+The verified fallback model currently confirmed by tests is gemini-3.5-flash-lite.
+
+
+USER AUTHENTICATION AND JWT SECURITY
+------------------------------------
+
+- Public user registration with name, email, and password.
+- Separate user-login and administrator-login modes.
+- Passwords are hashed with bcryptjs (10 rounds for registration and 12 rounds for
+  the environment-provisioned administrator).
+- Successful login creates a signed JWT with a 24-hour expiration.
+- JWTs use the faq-chatbot issuer and HS256 and include a unique jti.
+- The Authorization header must use Bearer <token>.
+- Protected routes verify the signature, expiration, jti, revocation table, and
+  whether the user still exists in PostgreSQL.
+- The database role is used for authorization instead of relying only on the JWT role.
+- Deleted users and revoked sessions receive an authentication error.
+- Logout adds the token jti to the revoked_tokens table until natural expiration.
+- Only administrators can access /api/admin/* routes.
+- Administrator accounts can be provisioned or updated from ADMIN_* environment variables.
+- CORS uses an explicit origin allowlist when origins are configured.
+- Startup rejects missing/invalid DATABASE_URL, JWT_SECRET, and GEMINI_API_KEY values.
+- JWT_SECRET must contain at least 32 characters.
+
+
+FAQ MANAGEMENT AND SEMANTIC SEARCH
+----------------------------------
+
+- Administrators can create, edit, delete, list, and search FAQs.
+- FAQ data includes question, answer, category, owner, and creation timestamp.
+- Administrators can train unanswered questions into FAQs and remove unanswered logs.
+- FAQ changes rebuild/reload the in-memory FAQ embedding cache.
+- User FAQ searches are conducted by Gemini vector retrieval and cosine similarity.
+- A user-configurable retrieval threshold is accepted by chat and regenerate APIs.
+- The default chat threshold is 70%.
+- Fixed greeting, farewell, help, identity, and small-talk responses bypass embeddings.
+- When no FAQ meets the threshold, the system records the question in unanswered_questions.
+- Every authenticated chat exchange is recorded in chat_questions for analytics.
+
+
+GEMINI EMBEDDINGS
+-----------------
+
+- Embedding model: gemini-embedding-001.
+- Embedding dimensionality: 768.
+- FAQ questions use task type SEMANTIC_SIMILARITY.
+- PDF document chunks use task type RETRIEVAL_DOCUMENT.
+- PDF questions use task type RETRIEVAL_QUERY.
+- Similarity is calculated with cosine similarity.
+- FAQ retrieval returns up to three highest-confidence FAQs.
+- FAQ embeddings are cached in memory and reloaded after FAQ changes.
+- PDF chunks are stored in PostgreSQL as 768-value REAL[] vectors.
+- Startup migrates existing document chunks whose vectors are not 768-dimensional.
+- Embedding requests support batching, 30-second timeouts, retries, and transient
+  network/API error handling.
+
+
+GEMINI FLASH GENERATIVE AI
+--------------------------
+
+- Gemini Flash generates natural-language answers for FAQ RAG and PDF RAG requests.
+- The default model is gemini-2.5-flash.
+- GEMINI_MODEL can override the configured model.
+- Runtime fallback candidates are gemini-3.5-flash-lite and gemini-3.5-flash.
+- Startup probes candidates and records the first verified model.
+- Generation configuration includes temperature, maximum output tokens, and timeout.
+- Gemini calls retry selected transient HTTP and network errors.
+- Generation errors are sanitized and handled with application fallbacks.
+
+
+RETRIEVAL-AUGMENTED GENERATION (RAG)
+------------------------------------
+
+FAQ RAG:
+- A user question is converted to a Gemini 768-dimensional embedding.
+- Stored FAQ embeddings are scored with cosine similarity.
+- FAQs above the configured threshold are placed into the prompt context.
+- Gemini Flash is instructed to preserve retrieved FAQ facts and not invent missing details.
+- The response includes the highest FAQ confidence, category, and FAQ source metadata.
+- If Gemini generation fails, the backend returns the top direct FAQ answer where available.
+
+PDF RAG:
+- Uploaded PDF text is split into page-aware chunks with overlap.
+- Chunks are converted to Gemini embeddings and stored with page numbers.
+- A question embedding is compared with document chunk embeddings.
+- Chunks must meet a 0.56 cosine-similarity threshold.
+- Up to four highest-ranked chunks are supplied to Gemini Flash.
+- Gemini is instructed to answer only from retrieved passages and cite actual page numbers.
+
+
+CONTEXT-AWARE CONVERSATIONS AND FOLLOW-UP QUESTIONS
+---------------------------------------------------
+
+- Chat history uses up to eight recent conversation messages as context.
+- FAQ RAG includes recent user/model turns in Gemini contents.
+- PDF RAG includes up to six recent conversation turns.
+- Conversation history is sanitized and length-limited before generation.
+- If a direct FAQ/PDF match is not found, the implementation checks the prior user turn
+  for grounding a follow-up such as "Explain that more" or "Give an example".
+- PDF responses begin with INSUFFICIENT_CONTEXT: when Gemini determines that retrieved
+  passages do not contain enough evidence.
+- Conversation history is PostgreSQL-owned and scoped by authenticated user.
+
+
+PDF UPLOAD, PROCESSING, AND INDEXING
+------------------------------------
+
+- Authenticated users can upload one PDF at a time (maximum 10 MB).
+- Uploads are accepted only when the filename and file signature identify a PDF.
+- PDFs are limited to 300 pages and 1.5 million extracted characters.
+- pdfjs-dist extracts text page by page.
+- Text is split into chunks of approximately 1,200 characters with overlap.
+- The same PDF cannot be uploaded twice by the same user.
+- Processing is asynchronous; the upload response returns a processing status.
+- Processing status is polling-based in the UI.
+- Ready documents expose filename, size, page count, chunk count, and status.
+- Scanned/image-only PDFs are rejected because extractable text/OCR is not supported.
+- Damaged or encrypted PDFs return validation or processing errors.
+- Deleting a document cascades to its indexed chunks.
+- Processing and cancellation paths prevent orphaned indexing work.
+
+
+PDF QUESTION ANSWERING WITH PAGE CITATIONS
+------------------------------------------
+
+- Ready PDFs can be queried with questions up to 2,000 characters.
+- Retrieval loads only chunks belonging to the selected, user-owned document.
+- Relevant chunks include filename and page number in source metadata.
+- Gemini Flash receives retrieved passages and conversation history.
+- Generated answers are Markdown formatted and intended to cite actual page numbers.
+- If no chunk meets the retrieval threshold, the API returns a no-context answer.
+- If Gemini generation fails, PDF RAG falls back to returning retrieved passage text.
+
+
+CONVERSATION HISTORY AND REGENERATION
+-------------------------------------
+
+- Users can create, rename, pin/unpin, search, open, clear, and delete conversations.
+- Conversation history and messages are stored in PostgreSQL.
+- Messages include role, confidence, category, feedback status, idempotency key, metadata,
+  and timestamp.
+- Browser LocalStorage is used for UI/cache state and preferences, not as the database source.
+- Legacy browser conversations can be migrated to the authenticated account.
+- Migration and chat writes use stable idempotency keys to avoid duplicate records.
+- Conversation and message operations are ownership-scoped.
+- The latest assistant response can be regenerated by message ID or latest assistant message.
+- Regeneration rebuilds prior context and replaces the target assistant message.
+- The /summarize command generates a local extractive/rule-based summary of a server conversation.
+- Summaries are stored as assistant messages and support idempotent repeated requests.
+
+
+SAVED ANSWERS AND FEEDBACK
+--------------------------
+
+- Users can save any eligible assistant answer.
+- Saved answers retain the answer snapshot, source metadata, saved time, and original
+  conversation title.
+- Saving the same source message twice is prevented by a unique per-user/message index.
+- Saved answers are searchable by answer-content substring.
+- Source conversation deletion preserves the saved answer text and title while removing
+  the active source link.
+- Saved answers can be removed by the authenticated owner.
+- Helpful and Not Helpful feedback is available on assistant answers.
+- One feedback record is maintained per user and source message; changes update the record.
+- Feedback is included in administrator metrics and logs.
+
+
+ADMIN DASHBOARD AND ANALYTICS
+-----------------------------
+
+- Administrators can view registered users and account roles.
+- Global metrics include users, FAQs, chat questions, average confidence, feedback,
+  unanswered questions, and satisfaction rate.
+- The dashboard lists all feedback and unresolved questions.
+- User activity includes question count, feedback count, unanswered count, and last active time.
+- Administrators can create, edit, and delete FAQs.
+- Administrators can turn unresolved questions into FAQs and delete unresolved logs.
+- Custom FAQ categories are supported.
+- Dashboard data can be downloaded as a JSON system report.
+- Personal analytics show question volume, active threads, average confidence, category
+  distribution, and match-score health across selectable time periods.
+
+
+MARKDOWN RENDERING, COPY, AND REGENERATE ACTIONS
+------------------------------------------------
+
+- Assistant responses render in a custom Markdown component.
+- Supported rendering includes headings, bold/italic text, inline code, fenced code,
+  lists, blockquotes, tables, and safe HTTP(S) links.
+- The message utility row provides Copy, Save, and Regenerate actions where applicable.
+- Regenerate is unavailable for system and summary messages.
+- Copy actions report a brief Copied state.
+- PDF answers also render Markdown and provide Copy.
+
+
+DARK/LIGHT MODE AND RESPONSIVE UI
+---------------------------------
+
+- Light and dark themes are available.
+- Theme preference is persisted in browser LocalStorage.
+- CSS applies the selected theme to the document body.
+- The layout adapts to desktop, tablet, and mobile sizes.
+- Mobile navigation uses a sidebar drawer.
+- Settings and dashboard components support responsive presentation.
+- Browser Web Speech API input is implemented with selectable recognition languages.
+- Unsupported speech recognition or unavailable microphone/language handling is surfaced
+  to the user without blocking text chat.
+
+
+API SECURITY, RATE LIMITING, FALLBACK, AND ERROR HANDLING
+---------------------------------------------------------
+
+- JSON request size is limited to 1 MB.
+- Login, registration, chat, summary, document read, and document upload operations use
+  express-rate-limit where implemented.
+- Configurable limiters cover login, registration, chat, summarization, and document uploads.
+- Document uploads are separately limited to ten uploads per hour.
+- Protected routes require JWT authentication.
+- User and document operations verify ownership in PostgreSQL.
+- CORS rejects origins outside the configured allowlist.
+- Server errors return generic responses for clients and do not include database internals.
+- Gemini and embedding calls retry transient failures with bounded backoff.
+- Gemini FAQ/PDF generation has direct or passage-based fallbacks.
+- PDF and database failures receive route-specific status codes and safe messages.
+- Chat and document requests use idempotency mechanisms where message keys are provided.
+- The frontend reports authentication, rate-limit, network, and validation errors.
+
+
+VERIFIED VALIDATION STATUS
+--------------------------
+
+- Backend test suite: 38 tests passed, 0 failed.
+- Frontend production build: succeeded with Vite.
+- Browser/manual UI testing status is not claimed by this documentation.

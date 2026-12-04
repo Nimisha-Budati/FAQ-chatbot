@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Edit3, MessageCircle, Pin, PinOff, Plus, Search, Save, Settings, Trash2, X } from 'lucide-react';
+import { Bookmark, ChevronLeft, ChevronRight, Edit3, FileText, MessageCircle, Pin, PinOff, Plus, Search, Save, Settings, Trash2, X } from 'lucide-react';
 export default function Sidebar({
   chats = [],
   activeChatId,
@@ -8,6 +8,9 @@ export default function Sidebar({
   onDeleteChat,
   onRenameChat,
   onTogglePin,
+  activeView = 'chat',
+  onSelectView,
+  savedAnswerCount = 0,
   isSidebarOpen,
   toggleSidebar
 }) {
@@ -118,6 +121,40 @@ export default function Sidebar({
               <Plus className="icon-plus" size={16} /> New Discussion
             </button>
           )}
+        </div>
+        <div className="sidebar-view-navigation">
+          <button
+            type="button"
+            className={`sidebar-view-button ${activeView === 'chat' ? 'is-active' : ''}`}
+            onClick={() => onSelectView?.('chat')}
+            title="Conversations"
+          >
+            <MessageCircle size={16} />
+            {(isSidebarOpen || window.innerWidth <= 768) && <span>Conversations</span>}
+          </button>
+          <button
+            type="button"
+            className={`sidebar-view-button ${activeView === 'saved' ? 'is-active' : ''}`}
+            onClick={() => onSelectView?.('saved')}
+            title="Saved Answers"
+          >
+            <Bookmark size={16} />
+            {(isSidebarOpen || window.innerWidth <= 768) && (
+              <>
+                <span>Saved Answers</span>
+                <span className="sidebar-saved-count">{savedAnswerCount}</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            className={`sidebar-view-button ${activeView === 'documents' ? 'is-active' : ''}`}
+            onClick={() => onSelectView?.('documents')}
+            title="Document Q&A"
+          >
+            <FileText size={16} />
+            {(isSidebarOpen || window.innerWidth <= 768) && <span>Documents</span>}
+          </button>
         </div>
         {/* Search conversations */}
         {(isSidebarOpen || window.innerWidth <= 768) && (

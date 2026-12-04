@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import AnalyticsDashboard from './AnalyticsDashboard.jsx';
-import { AlertTriangle, BarChart3, Database, Edit3, FileQuestion, Lightbulb, MessageSquare, RefreshCw, Save, Trash2, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, BarChart3, Database, Download, Edit3, FileQuestion, Lightbulb, MessageSquare, RefreshCw, Save, Trash2, X, Zap } from 'lucide-react';
+
+const API_HOST = import.meta.env.VITE_API_HOST || 'http://localhost:3000';
+
 export default function AdminDashboard({ chats = [], onClose }) { 
   const [metrics, setMetrics] = useState(null);
   const [faqList, setFaqList] = useState([]);
   const [feedbackList, setFeedbackList] = useState([]);
+  const [userList, setUserList] = useState([]);
+  const [activityList, setActivityList] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [newFaq, setNewFaq] = useState({ question: '', answer: '', category: 'General' });
   const [statusMsg, setStatusMsg] = useState('');
@@ -48,19 +53,40 @@ export default function AdminDashboard({ chats = [], onClose }) {
   const loadDashboardData = async () => {
     try {
       const headers = getHeaders();
-      const metricRes = await fetch('http://localhost:3000/api/admin/metrics', { headers });
+      const metricRes = await fetch(`${API_HOST}/api/admin/metrics`, { headers });
       if (metricRes.status === 401 || metricRes.status === 403) throw new Error('Session expired');
       const metricData = await metricRes.json();
       setMetrics(metricData);
-      const listRes = await fetch('http://localhost:3000/api/admin/faq/all', { headers });
+      const listRes = await fetch(`${API_HOST}/api/admin/faq/all`, { headers });
       const listData = await listRes.json();
       setFaqList(listData);
-      const feedbackRes = await fetch('http://localhost:3000/api/admin/feedback/all', { headers });
+      const feedbackRes = await fetch(`${API_HOST}/api/admin/feedback/all`, { headers });
       const feedbackData = await feedbackRes.json();
       setFeedbackList(feedbackData);
+      const usersRes = await fetch(`${API_HOST}/api/admin/users`, { headers });
+      const usersData = await usersRes.json();
+      setUserList(usersData);
+      const activityRes = await fetch(`${API_HOST}/api/admin/user-activity`, { headers });
+      const activityData = await activityRes.json();
+      setActivityList(activityData);
     } catch (err) {
       console.error("Dashboard fetching failure:", err);
     }
+  };
+  const exportSystemReport = () => {
+    const report = {
+      generatedAt: new Date().toISOString(),
+      metrics,
+      users: userList,
+      activity: activityList,
+      faqs: faqList,
+      feedback: feedbackList
+    };
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    link.download = `faq-admin-report-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
   };
   useEffect(() => {
     loadDashboardData();
@@ -110,19 +136,19 @@ export default function AdminDashboard({ chats = [], onClose }) {
     setStatusMsg('Re-indexing vectors and retraining local engine...');
     try {
       const headers = getHeaders();
-      const res = await fetch('http://localhost:3000/api/admin/faq/add', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(newFaq)
-      }); 
-      if (res.ok) {
-        if (resolvingLogId !== null) {
-          await fetch(`http://localhost:3000/api/admin/unanswered/delete/${resolvingLogId}`, {
-            method: 'DELETE',
-            headers
+      const res = resolvingLogId !== null
+        ? await fetch(`${API_HOST}/api/admin/faq/train/${resolvingLogId}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(newFaq)
+          })
+        : await fetch(`${API_HOST}/api/admin/faq/add`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(newFaq)
           });
-          setResolvingLogId(null);
-        }
+      if (res.ok) {
+        setResolvingLogId(null);
         setStatusMsg('System trained successfully. FAQ active.');
         setNewFaq({ question: '', answer: '', category: 'General' });
         setIsCustomCategoryAdd(false);
@@ -149,16 +175,16 @@ export default function AdminDashboard({ chats = [], onClose }) {
     setStatusMsg('');
   };
   const startEditing = (faq) => {
-    setEditingIndex(faq.originalIndex);
+    setEditingIndex(faq.id ?? faq.originalIndex);
     setEditForm({ question: faq.question, answer: faq.answer, category: faq.category });
     setIsCustomCategoryEdit(false);
     setCustomCategoryEditText('');
   };
-  const handleUpdateFaq = async (originalIndex) => {
+  const handleUpdateFaq = async (targetId) => {
     if (!editForm.question.trim() || !editForm.answer.trim() || !editForm.category.trim()) return;
     setIsSaving(true);
     try {
-      const res = await fetch(`http://localhost:3000/api/admin/faq/update/${originalIndex}`, {
+      const res = await fetch(`${API_HOST}/api/admin/faq/update/${targetId}`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify(editForm)
@@ -175,11 +201,11 @@ export default function AdminDashboard({ chats = [], onClose }) {
       setIsSaving(false);
     }
   };
-  const handleDeleteFaq = async (originalIndex) => {
+  const handleDeleteFaq = async (targetId) => {
     if (!window.confirm("Are you completely sure you want to permanently delete this item from the active AI vector space?")) return;
     setIsSaving(true);
     try {
-      const res = await fetch(`http://localhost:3000/api/admin/faq/delete/${originalIndex}`, {
+      const res = await fetch(`${API_HOST}/api/admin/faq/delete/${targetId}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -209,18 +235,50 @@ export default function AdminDashboard({ chats = [], onClose }) {
       <div className="admin-modal" style={{ maxWidth: '1200px', width: '100%', maxHeight: '95vh', overflowY: 'auto', padding: '15px' }}>
         <header className="admin-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
           <h2 style={{ fontSize: '1.25rem', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><BarChart3 size={19} /> System Telemetry</h2>
-          <button className="admin-close-btn" onClick={onClose} aria-label="Close admin panel" style={{ padding: '0.4rem 0.8rem' }}><X size={16} /> Close</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button className="admin-close-btn" onClick={exportSystemReport} aria-label="Export admin report" style={{ padding: '0.4rem 0.8rem' }}><Download size={15} /> Export Report</button>
+            <button className="admin-close-btn" onClick={onClose} aria-label="Close admin panel" style={{ padding: '0.4rem 0.8rem' }}><X size={16} /> Close</button>
+          </div>
         </header>
         {/* Responsive Metrics Grid */}
         <div className="metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', marginTop: '1rem' }}>
-          <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{localQuestions.length}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Chat Questions</p></div>
+          <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.totalUsers}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Users</p></div>
+          <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.totalChatQuestions}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>All Chat Questions</p></div>
           <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.totalFAQs}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Active FAQs</p></div>
           <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.satisfactionRate}%</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Satisfaction</p></div>
-          <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{localAverageConfidence}%</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Avg Confidence</p></div>
+          <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.averageConfidence}%</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Global Confidence</p></div>
           <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{localActiveThreads}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Active Threads</p></div>
           <div className="metric-card warning-metric" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.unansweredCount}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Fallback Logs</p></div>
           <div className="metric-card" style={{ padding: '0.75rem', textAlign: 'center' }}><h3 style={{ margin: '0 0 4px 0' }}>{metrics.totalFeedback}</h3><p style={{ margin: 0, fontSize: '0.8rem' }}>Feedbacks</p></div>
         </div>
+        <section className="admin-user-directory" style={{ marginTop: '1rem', padding: '1rem', border: '1px solid var(--border-glass)', borderRadius: '10px', background: 'var(--bg-glass)' }}>
+          <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem' }}>User Directory</h3>
+          <div style={{ display: 'grid', gap: '0.45rem' }}>
+            {userList.map(account => (
+              <div key={account.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', fontSize: '0.8rem' }}>
+                <span><strong>{account.name}</strong> · {account.email}</span>
+                <span>{account.role}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="admin-user-directory" style={{ marginTop: '1rem', padding: '1rem', border: '1px solid var(--border-glass)', borderRadius: '10px', background: 'var(--bg-glass)', overflowX: 'auto' }}>
+          <h3 style={{ margin: '0 0 0.75rem', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '6px' }}><Activity size={16} /> User Activity Overview</h3>
+          <table className="logs-table" style={{ width: '100%', minWidth: '650px' }}>
+            <thead><tr><th>User</th><th>Questions</th><th>Feedback</th><th>Unanswered</th><th>Last Active</th></tr></thead>
+            <tbody>
+              {activityList.map(account => (
+                <tr key={account.id}>
+                  <td>{account.name} · {account.email}</td>
+                  <td>{account.questionCount}</td>
+                  <td>{account.feedbackCount}</td>
+                  <td>{account.unansweredCount}</td>
+                  <td>{account.lastActive ? new Date(account.lastActive).toLocaleString() : 'No activity'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
         <div className="admin-tab-selector-bar" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '1.5rem', borderBottom: '1px solid #2a2a35', paddingBottom: '0.5rem' }}>
           <button 
             className={activeTab === 'edit' ? 'admin-tab-button is-active' : 'admin-tab-button'}
@@ -354,9 +412,11 @@ export default function AdminDashboard({ chats = [], onClose }) {
               <div className="logs-table-wrapper" style={{ maxHeight: '450px', overflowY: 'auto' }}>
                 {filteredFaqs.length === 0 ? <p className="no-logs">No active matching configurations located.</p> : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                    {filteredFaqs.map((faq) => (
-                      <div key={faq.originalIndex} style={{ background: '#1f2937', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.05)' }}>
-                        {editingIndex === faq.originalIndex ? (
+                    {filteredFaqs.map((faq) => {
+                      const targetKey = faq.id ?? faq.originalIndex;
+                      return (
+                      <div key={targetKey} style={{ background: '#1f2937', padding: '0.85rem', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                        {editingIndex === targetKey ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                             <input type="text" value={editForm.question} onChange={e => setEditForm({...editForm, question: e.target.value})} style={{ background: '#374151', color: '#fff', border: '1px solid #4b5563', padding: '0.4rem', fontSize: '0.85rem' }} />
                             <textarea value={editForm.answer} onChange={e => setEditForm({...editForm, answer: e.target.value})} rows="2" style={{ background: '#374151', color: '#fff', border: '1px solid #4b5563', padding: '0.4rem', fontSize: '0.85rem' }} />
@@ -384,7 +444,7 @@ export default function AdminDashboard({ chats = [], onClose }) {
                               )}
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
-                              <button onClick={() => handleUpdateFaq(faq.originalIndex)} disabled={isSaving} style={{ background: '#10b981', color: '#fff', border: 'none', padding: '0.3rem 0.7rem', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Save</button>
+                              <button onClick={() => handleUpdateFaq(targetKey)} disabled={isSaving} style={{ background: '#10b981', color: '#fff', border: 'none', padding: '0.3rem 0.7rem', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Save</button>
                               <button onClick={() => { setEditingIndex(null); setIsCustomCategoryEdit(false); }} style={{ background: '#6b7280', color: '#fff', border: 'none', padding: '0.3rem 0.7rem', borderRadius: '4px', cursor: 'pointer', fontSize: '0.8rem' }}>Cancel</button>
                             </div>
                           </div>
@@ -394,7 +454,7 @@ export default function AdminDashboard({ chats = [], onClose }) {
                               <span style={{ fontSize: '0.7rem', textTransform: 'uppercase', background: '#374151', padding: '0.1rem 0.4rem', borderRadius: '4px', opacity: 0.8 }}>{faq.category}</span>
                               <div style={{ display: 'flex', gap: '0.5rem' }}>
                                 <button onClick={() => startEditing(faq)} aria-label="Edit FAQ" style={{ background: 'transparent', border: '1px solid #60a5fa', color: '#60a5fa', padding: '0.2rem 0.4rem', borderRadius: '4px', fontSize: '0.7rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Edit3 size={12} /> Edit</button>
-                                <button onClick={() => handleDeleteFaq(faq.originalIndex)} aria-label="Delete FAQ" style={{ background: 'transparent', border: '1px solid #f87171', color: '#f87171', padding: '0.2rem 0.4rem', borderRadius: '4px', fontSize: '0.7rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Trash2 size={12} /> Delete</button>
+                                <button onClick={() => handleDeleteFaq(targetKey)} aria-label="Delete FAQ" style={{ background: 'transparent', border: '1px solid #f87171', color: '#f87171', padding: '0.2rem 0.4rem', borderRadius: '4px', fontSize: '0.7rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Trash2 size={12} /> Delete</button>
                               </div>
                             </div>
                             <h4 style={{ margin: '0.5rem 0 0.25rem 0', color: '#f3f4f6', fontSize: '0.9rem' }}>Q: {faq.question}</h4>
@@ -402,7 +462,8 @@ export default function AdminDashboard({ chats = [], onClose }) {
                           </div>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

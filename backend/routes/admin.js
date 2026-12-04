@@ -1,18 +1,21 @@
 import express from 'express';
 import { faqService } from '../services/faqService.js';
-import { query } from '../db.js';
+import { pool, query } from '../db.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
+import { validateFaq, validatePositiveId } from '../utils/validation.js';
 const router = express.Router();
+router.use(requireAdmin);
 router.get('/metrics', async (req, res) => {
   try {
-    if (!req.user || !req.user.userId) {
-      return res.status(401).json({ error: 'Unauthorized: Missing session identification.' });
-    }
-    const currentUserId = req.user.userId;
-    const [faqResult, feedbackResult, unansweredResult] = await Promise.all([
-      query('SELECT COUNT(*)::int AS count FROM faqs WHERE user_id = $1', [currentUserId]),
-      query('SELECT feedback FROM feedback WHERE user_id = $1', [currentUserId]),
+        const [userResult, faqResult, feedbackResult, unansweredResult, chatResult] = await Promise.all([
+      query('SELECT COUNT(*)::int AS count FROM users'),
+      query('SELECT COUNT(*)::int AS count FROM faqs'),
+      query('SELECT feedback FROM feedback'),
       query(`SELECT id, query, detected_confidence AS "detectedConfidence", user_id AS "userId", created_at AS timestamp
-             FROM unanswered_questions WHERE user_id = $1 ORDER BY id`, [currentUserId])
+            FROM unanswered_questions ORDER BY id`),
+          query(`SELECT COUNT(*)::int AS "totalChatQuestions",
+              COALESCE(ROUND(AVG(confidence)), 0)::int AS "averageConfidence"
+            FROM chat_questions`)
     ]);
     const userFeedback = feedbackResult.rows;
     const userUnanswered = unansweredResult.rows;
@@ -21,7 +24,10 @@ router.get('/metrics', async (req, res) => {
       ? Math.round((helpfulCount / userFeedback.length) * 100) 
       : 100;
     res.json({
+      totalUsers: userResult.rows[0].count,
       totalFAQs: faqResult.rows[0].count,
+      totalChatQuestions: chatResult.rows[0].totalChatQuestions,
+      averageConfidence: chatResult.rows[0].averageConfidence,
       totalFeedback: userFeedback.length,
       unansweredCount: userUnanswered.length,
       satisfactionRate,
@@ -37,18 +43,16 @@ router.get('/faq/all', async (req, res) => {
     const currentUserId = req.user.userId;
     const allFaqs = await query(`SELECT id, question, answer, category, user_id AS "userId"
                                  FROM faqs ORDER BY id`);
-    res.json(allFaqs.rows.map((faq, originalIndex) => ({ ...faq, originalIndex }))
-      .filter(faq => faq.userId === currentUserId));
+    res.json(allFaqs.rows.map((faq, originalIndex) => ({ ...faq, originalIndex })));
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve active knowledge stream.' });
   }
 });
 router.get('/feedback/all', async (req, res) => {
   try {
-    const currentUserId = req.user.userId;
     const result = await query(`SELECT message_id AS "messageId", query, answer, feedback,
                        user_id AS "userId", created_at AS timestamp
-                  FROM feedback WHERE user_id = $1 ORDER BY id DESC`, [currentUserId]);
+             FROM feedback ORDER BY id DESC`);
     res.json(result.rows);
   } catch (error) {
     res.status(500).json({ error: 'Failed to retrieve user telemetry logs.' });
@@ -56,73 +60,180 @@ router.get('/feedback/all', async (req, res) => {
 });
 router.post('/faq/add', async (req, res) => {
   try {
-    const question = req.body.question || req.body.newFaq?.question;
-    const answer = req.body.answer || req.body.newFaq?.answer;
-    const category = req.body.category || req.body.newFaq?.category || "General";
-    const currentUserId = req.user.userId;
-    if (!question?.trim() || !answer?.trim()) {
-      return res.status(400).json({ error: 'Question and Answer fields required.' });
+    const validation = validateFaq(req.body);
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
+    const { question, answer, category } = validation.value;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'INSERT INTO faqs (question, answer, category, user_id) VALUES ($1, $2, $3, $4)',
+        [question, answer, category, req.user.userId]
+      );
+      const allFaqs = await client.query('SELECT question, answer, category FROM faqs ORDER BY id');
+      const snapshot = await faqService.prepareReload(allFaqs.rows);
+      await client.query('COMMIT');
+      faqService.activateReload(snapshot);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await query(
-      'INSERT INTO faqs (question, answer, category, user_id) VALUES ($1, $2, $3, $4)',
-      [question.trim(), answer.trim(), category, currentUserId]
-    );
-    await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
+    console.error('FAQ add error:', error);
     res.status(500).json({ error: 'Failed updating knowledge database.' });
   }
 });
-router.put('/faq/update/:index', async (req, res) => {
+router.put('/faq/update/:id', async (req, res) => {
   try {
-    const originalIndex = parseInt(req.params.index, 10);
-    const { question, answer, category } = req.body;
-    const currentUserId = req.user.userId;
-    const allFaqs = await query('SELECT id, user_id FROM faqs ORDER BY id');
-    const faq = allFaqs.rows[originalIndex];
-    if (!faq || faq.user_id !== currentUserId) {
-      return res.status(403).json({ error: 'Unauthorized mutation on target resource.' });
+    const rawId = req.params.id;
+    if (!validatePositiveId(rawId)) return res.status(400).json({ error: 'FAQ ID must be a positive integer.' });
+    const validation = validateFaq(req.body);
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
+    const { question, answer, category } = validation.value;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const updated = await client.query(
+        'UPDATE faqs SET question = $1, answer = $2, category = $3 WHERE id = $4 RETURNING id',
+        [question, answer, category, Number(rawId)]
+      );
+      if (updated.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Target FAQ not found.' });
+      }
+      const allFaqs = await client.query('SELECT question, answer, category FROM faqs ORDER BY id');
+      const snapshot = await faqService.prepareReload(allFaqs.rows);
+      await client.query('COMMIT');
+      faqService.activateReload(snapshot);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await query(
-      'UPDATE faqs SET question = $1, answer = $2, category = $3 WHERE id = $4 AND user_id = $5',
-      [question.trim(), answer.trim(), category || 'General', faq.id, currentUserId]
-    );
-    await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
+    console.error('FAQ update error:', error);
     res.status(500).json({ error: 'Failed to alter database records.' });
   }
 });
-router.delete('/faq/delete/:index', async (req, res) => {
+router.delete('/faq/delete/:id', async (req, res) => {
   try {
-    const originalIndex = parseInt(req.params.index, 10);
-    const currentUserId = req.user.userId;
-    const allFaqs = await query('SELECT id, user_id FROM faqs ORDER BY id');
-    const faq = allFaqs.rows[originalIndex];
-    if (!faq || faq.user_id !== currentUserId) {
-      return res.status(403).json({ error: 'Unauthorized to evict target element.' });
+    const rawId = req.params.id;
+    if (!validatePositiveId(rawId)) return res.status(400).json({ error: 'FAQ ID must be a positive integer.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const deleted = await client.query('DELETE FROM faqs WHERE id = $1 RETURNING id', [Number(rawId)]);
+      if (deleted.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Target FAQ not found.' });
+      }
+      const allFaqs = await client.query('SELECT question, answer, category FROM faqs ORDER BY id');
+      const snapshot = await faqService.prepareReload(allFaqs.rows);
+      await client.query('COMMIT');
+      faqService.activateReload(snapshot);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
-    await query('DELETE FROM faqs WHERE id = $1 AND user_id = $2', [faq.id, currentUserId]);
-    await faqService.initialize();
     res.json({ success: true });
   } catch (error) {
+    console.error('FAQ delete error:', error);
     res.status(500).json({ error: 'Failed removing element from disk array.' });
   }
 });
 router.delete('/unanswered/delete/:id', async (req, res) => {
   try {
-    const logId = parseInt(req.params.id, 10);
-    const currentUserId = req.user.userId;
+    if (!validatePositiveId(req.params.id)) {
+      return res.status(400).json({ error: 'Unanswered log ID must be a positive integer.' });
+    }
+    const logId = Number(req.params.id);
     const result = await query(
-      'DELETE FROM unanswered_questions WHERE id = $1 AND user_id = $2 RETURNING id',
-      [logId, currentUserId]
+      'DELETE FROM unanswered_questions WHERE id = $1 RETURNING id',
+      [logId]
     );
     if (result.rowCount === 0) {
-      return res.status(403).json({ error: 'Unauthorized log access.' });
+      return res.status(404).json({ error: 'Unanswered log not found.' });
     }
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ error: 'Failed removing latent failure records.' });
+  }
+});
+router.post('/faq/train/:id', async (req, res) => {
+  try {
+    if (!validatePositiveId(req.params.id)) {
+      return res.status(400).json({ error: 'Unanswered log ID must be a positive integer.' });
+    }
+    const validation = validateFaq(req.body);
+    if (!validation.valid) return res.status(400).json({ error: validation.error });
+    const { question, answer, category } = validation.value;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const unresolved = await client.query(
+        'SELECT id FROM unanswered_questions WHERE id = $1',
+        [Number(req.params.id)]
+      );
+      if (unresolved.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Unanswered log not found.' });
+      }
+      await client.query(
+        'INSERT INTO faqs (question, answer, category, user_id) VALUES ($1, $2, $3, $4)',
+        [question, answer, category, req.user.userId]
+      );
+      await client.query('DELETE FROM unanswered_questions WHERE id = $1', [Number(req.params.id)]);
+      const allFaqs = await client.query('SELECT question, answer, category FROM faqs ORDER BY id');
+      const snapshot = await faqService.prepareReload(allFaqs.rows);
+      await client.query('COMMIT');
+      faqService.activateReload(snapshot);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('FAQ training error:', error);
+    return res.status(500).json({ error: 'Failed to train the FAQ knowledge base.' });
+  }
+});
+router.get('/users', async (req, res) => {
+  try {
+    const result = await query(
+      'SELECT id, name, email, role, created_at AS "createdAt" FROM users ORDER BY created_at DESC'
+    );
+    res.json(result.rows);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to retrieve user directory.' });
+  }
+});
+router.get('/user-activity', async (req, res) => {
+  try {
+    const result = await query(`
+      SELECT u.id, u.name, u.email, u.role,
+             COUNT(DISTINCT cq.id)::int AS "questionCount",
+             COUNT(DISTINCT f.id)::int AS "feedbackCount",
+             COUNT(DISTINCT uq.id)::int AS "unansweredCount",
+             GREATEST(MAX(cq.created_at), MAX(f.created_at), MAX(uq.created_at)) AS "lastActive"
+      FROM users u
+      LEFT JOIN chat_questions cq ON cq.user_id = u.id
+      LEFT JOIN feedback f ON f.user_id = u.id
+      LEFT JOIN unanswered_questions uq ON uq.user_id = u.id
+      GROUP BY u.id, u.name, u.email, u.role
+      ORDER BY "questionCount" DESC, "lastActive" DESC NULLS LAST
+    `);
+    res.json(result.rows);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to retrieve user activity.' });
   }
 });
 export default router;

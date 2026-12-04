@@ -3,18 +3,46 @@ import Message from './Message.jsx';
 import SuggestedQuestions from './SuggestedQuestions.jsx';
 import TypingIndicator from './TypingIndicator.jsx';
 import { Download, Mic, Send, Square, Zap } from 'lucide-react';
+import { useLocalStorage } from '../hooks/useLocalStorage.js';
+import {
+  DEFAULT_VOICE_LANGUAGE,
+  isSupportedVoiceLanguage,
+  VOICE_LANGUAGES,
+  VOICE_LANGUAGE_STORAGE_KEY
+} from '../services/voiceLanguages.js';
 const COMMANDS = [
   { label: '/clear', desc: 'Clear all messages in this session window' },
-  { label: '/summarize', desc: 'Generate an instant internal summary of this chat' },
+  { label: '/summarize', desc: 'Generate a content-based summary of this chat' },
   { label: '/help', desc: 'Display local blueprint capabilities & active tags' }
 ];
-export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading, onFeedback, onClearChat }) {
+export default function ChatWindow({
+  chat,
+  onSendMessage,
+  onSummarize,
+  onRegenerate,
+  suggestions,
+  isLoading,
+  onFeedback,
+  onClearChat,
+  savedAnswerByMessageId = {},
+  onToggleBookmark,
+  savedAnswersLoading = false,
+  bookmarkBusyMessageIds = [],
+  isActive = true
+}) {
   const [input, setInput] = useState('');
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef(null);
+  const recognitionStateRef = useRef('idle');
   const lastTranscriptRef = useRef('');
+  const [voiceError, setVoiceError] = useState('');
+  const [voiceLanguage, setVoiceLanguage] = useLocalStorage(
+    VOICE_LANGUAGE_STORAGE_KEY,
+    DEFAULT_VOICE_LANGUAGE,
+    isSupportedVoiceLanguage
+  );
   const [showCommands, setShowCommands] = useState(false);
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
   useEffect(() => {
@@ -26,6 +54,33 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chat?.messages, isLoading]);
+  useEffect(() => {
+    return () => {
+      const recognition = recognitionRef.current;
+      if (recognition && recognitionStateRef.current !== 'idle') {
+        recognition.onstart = null;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        try {
+          recognition.abort();
+        } catch (error) {
+          console.error('Could not stop speech recognition during cleanup:', error);
+        }
+      }
+    };
+  }, []);
+  useEffect(() => {
+    if (isActive || recognitionStateRef.current !== 'listening') return;
+    recognitionStateRef.current = 'stopping';
+    try {
+      recognitionRef.current.stop();
+    } catch (error) {
+      recognitionStateRef.current = 'idle';
+      setIsListening(false);
+      console.error('Could not stop speech recognition after leaving chat:', error);
+    }
+  }, [isActive]);
   const handleInputChange = (e) => {
     const value = e.target.value;
     setInput(value);
@@ -53,14 +108,28 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
         alert("Nothing to summarize yet! Send a few messages first.");
         return;
       }
-      onSendMessage(`[SYSTEM MACRO /SUMMARIZE]\n\nHere is a quick breakdown of our active session:\n- **Current Chat Thread:** "${chat.title}"\n- **Total Exchanges:** ${chat.messages.length} messages logged.\n- **Latest Focus:** Refining UI dashboard analytics and troubleshooting low confidence score matches.`);
+      if (onSummarize) onSummarize();
     } 
     else if (cmdLabel === '/help') {
-      onSendMessage(`[SYSTEM MACRO /HELP]\n\n### System Dashboard Blueprint\n\n| Capability | Scope | Hotkey Trigger |\n|---|---|---|\n| **Vector Administration** | CRUD data operations & training | Admin Panel Tab 1 |\n| **Engine Intelligence** | Real-time TF.js calibration telemetry | Admin Panel Tab 2 |\n| **Quick Actions Menu** | Instant utility macro injection | Type \`/\` in input |\n\n* **Active NLP Categories:** General, Technology, AI Engine, UI Design.\n* Need more help? Review the core source files inside your \`/src/components\` tree.`);
+      onSendMessage(`[SYSTEM MACRO /HELP]\n\n### System Capabilities\n\n| Capability | Scope | Trigger |\n|---|---|---|\n| **FAQ RAG Chat** | Gemini Embeddings + Gemini Flash answers | Chat input |\n| **PDF Document Q&A** | Private PDF upload, citations & follow-ups | Sidebar → Documents |\n| **Quick Actions Menu** | Slash commands (\`/clear\`, \`/summarize\`, \`/help\`) | Type \`/\` in input |\n\n* **Conversation Memory:** Recent thread context is preserved automatically.`);
     }
   };
   const toggleVoiceInput = (e) => {
     e.preventDefault();
+    const currentState = recognitionStateRef.current;
+    if (currentState === 'starting' || currentState === 'stopping') return;
+    if (currentState === 'listening') {
+      recognitionStateRef.current = 'stopping';
+      try {
+        recognitionRef.current.stop();
+      } catch (error) {
+        recognitionStateRef.current = 'idle';
+        setIsListening(false);
+        console.error('Could not stop speech recognition:', error);
+        setVoiceError('Voice recognition could not stop cleanly. Try starting it again.');
+      }
+      return;
+    }
     if (!recognitionRef.current) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;     
       if (!SpeechRecognition) {
@@ -70,9 +139,10 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
       const rec = new SpeechRecognition();
       rec.continuous = false;
       rec.interimResults = false;
-      rec.lang = 'en-US';
       rec.onstart = () => {
+        recognitionStateRef.current = 'listening';
         lastTranscriptRef.current = '';
+        setVoiceError('');
         setIsListening(true);
       };
       rec.onresult = (event) => {
@@ -93,22 +163,37 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
       };
       rec.onerror = (err) => {
         console.error("Speech API error encountered:", err.error);
+        recognitionStateRef.current = 'stopping';
         setIsListening(false);
         if (err.error === 'not-allowed') {
+          setVoiceError('Microphone access is blocked. Allow microphone access in your browser settings and try again.');
           alert("Microphone access blocked. Click the lock/mic icon in your browser address bar to switch permissions to 'Allow'!");
+        } else if (err.error === 'language-not-supported') {
+          setVoiceError('The browser or speech service does not support the selected voice language.');
+        } else if (err.error === 'service-not-allowed') {
+          setVoiceError('The browser speech recognition service is not allowed. Check your browser permissions and try again.');
+        } else if (err.error === 'audio-capture') {
+          setVoiceError('No microphone is available. Connect or enable a microphone and try again.');
+        } else {
+          setVoiceError('Voice recognition could not complete. Check your microphone and connection, then try again.');
         }
       };
-      rec.onend = () => { setIsListening(false); };
+      rec.onend = () => {
+        recognitionStateRef.current = 'idle';
+        setIsListening(false);
+      };
       recognitionRef.current = rec;
     }
-    if (isListening) {
-      recognitionRef.current.stop();
-    } else {
-      try {
-        recognitionRef.current.start();
-      } catch (error) {
-        console.log("Recognition instances resetting context safely...");
-      }
+    try {
+      recognitionRef.current.lang = voiceLanguage;
+      recognitionStateRef.current = 'starting';
+      setVoiceError('');
+      recognitionRef.current.start();
+    } catch (error) {
+      recognitionStateRef.current = 'idle';
+      setIsListening(false);
+      console.error('Could not start speech recognition:', error);
+      setVoiceError('Voice recognition could not start. Wait a moment and try again.');
     }
   };
   const handleSubmit = (e) => {
@@ -259,7 +344,16 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
         ) : (
           <div className="messages-list" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {chat.messages.map((msg) => (
-              <Message key={msg.id} message={msg} onFeedback={onFeedback} />
+              <Message
+                key={msg.id}
+                message={msg}
+                onFeedback={onFeedback}
+                onRegenerate={onRegenerate}
+                isGenerating={isLoading}
+                savedAnswer={savedAnswerByMessageId[msg.id]}
+                onToggleBookmark={onToggleBookmark}
+                bookmarkBusy={savedAnswersLoading || bookmarkBusyMessageIds.includes(msg.id)}
+              />
             ))}
             {isLoading && <TypingIndicator />}
             <div ref={messagesEndRef} />
@@ -299,6 +393,26 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
             })}
           </div>
         )}
+        <div className="voice-language-controls">
+          <label htmlFor="voice-language-select">Voice input language</label>
+          <select
+            id="voice-language-select"
+            className="voice-language-select"
+            value={voiceLanguage}
+            onChange={(event) => {
+              setVoiceLanguage(event.target.value);
+              setVoiceError('');
+            }}
+            aria-describedby="voice-language-status"
+          >
+            {VOICE_LANGUAGES.map(language => (
+              <option key={language.tag} value={language.tag}>{language.label}</option>
+            ))}
+          </select>
+        </div>
+        <div id="voice-language-status" className="voice-language-status" role="status" aria-live="polite">
+          {voiceError || (isListening ? 'Language changes apply the next time you start voice input.' : '')}
+        </div>
         <form onSubmit={handleSubmit} className="input-form-wrapper" style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <textarea
             ref={textareaRef}
@@ -370,7 +484,7 @@ export default function ChatWindow({ chat, onSendMessage, suggestions, isLoading
           </div>
         </form>
         <div className="form-disclaimer-text" style={{ fontSize: '0.7rem', color: '#555', textAlign: 'center', marginTop: '6px' }}>
-          AI NLP Semantic Engine running locally on TensorFlow.js
+          AI responses powered by Gemini Embeddings &amp; Gemini Flash RAG
         </div>
       </div>
     </div>

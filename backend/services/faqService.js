@@ -1,31 +1,68 @@
-import * as tf from "@tensorflow/tfjs";
-import * as use from '@tensorflow-models/universal-sentence-encoder';
 import { query as dbQuery } from '../db.js';
-class FaqService {
-  constructor() {
-    this.model = null;
+import { cosineSimilarity, embedTexts, validateEmbeddingConfiguration } from './embeddingService.js';
+import { geminiService } from './geminiService.js';
+import { buildFaqRagPrompt } from './ragContextService.js';
+
+const DEFAULT_FAQ_RETRIEVAL_LIMIT = 3;
+
+export class FaqService {
+  constructor(embedder = embedTexts, generator = geminiService) {
+    this.embedder = embedder;
+    this.generator = generator;
     this.faqs = [];
-    this.faqEmbeddings = null;
+    this.faqEmbeddings = [];
   }
   async initialize() {
-    this.model = await use.load();
+    validateEmbeddingConfiguration();
     const result = await dbQuery('SELECT question, answer, category FROM faqs ORDER BY id');
-    this.faqs = result.rows;
-    if (this.faqs.length > 0) {
-      const questions = this.faqs.map(faq => faq.question);
-      this.faqEmbeddings = await this.model.embed(questions);
-      console.log(`✅ Cached embeddings for ${this.faqs.length} FAQ questions.`);
+    await this.reloadFromRows(result.rows);
+  }
+  async prepareReload(faqRows) {
+    const nextFaqs = [...faqRows];
+    let nextEmbeddings = [];
+    if (nextFaqs.length > 0) {
+      const questions = nextFaqs.map(faq => faq.question);
+      nextEmbeddings = await this.embedder(questions, { taskType: 'SEMANTIC_SIMILARITY' });
     } else {
       console.warn('⚠️ FAQ knowledge base is empty.');
     }
+    return { nextFaqs, nextEmbeddings };
   }
-  similarity(tensorA, tensorB) {
-    const innerProduct = tf.sum(tf.mul(tensorA, tensorB));
-    const normA = tf.sqrt(tf.sum(tf.square(tensorA)));
-    const normB = tf.sqrt(tf.sum(tf.square(tensorB)));
-    return tf.div(innerProduct, tf.mul(normA, normB)).dataSync()[0];
+  activateReload(snapshot) {
+    this.faqs = snapshot.nextFaqs;
+    this.faqEmbeddings = snapshot.nextEmbeddings || [];
+    if (snapshot.nextFaqs.length > 0) {
+      console.log(`✅ Cached Gemini embeddings for ${snapshot.nextFaqs.length} FAQ questions.`);
+    }
   }
-  async matchQuestion(userQuery, userId, threshold = 70) {
+  async reloadFromRows(faqRows) {
+    const snapshot = await this.prepareReload(faqRows);
+    this.activateReload(snapshot);
+  }
+  similarity(vectorA, vectorB) {
+    return cosineSimilarity(vectorA, vectorB);
+  }
+  async retrieveRelevantFaqs(queryText, limit = DEFAULT_FAQ_RETRIEVAL_LIMIT) {
+    if (this.faqs.length === 0 || !this.faqEmbeddings?.length || !queryText?.trim()) {
+      return [];
+    }
+    const [queryEmbedding] = await this.embedder([queryText], { taskType: 'SEMANTIC_SIMILARITY' });
+    const scored = [];
+    for (let i = 0; i < this.faqEmbeddings.length; i += 1) {
+      const rawScore = cosineSimilarity(queryEmbedding, this.faqEmbeddings[i]);
+      const confidence = Math.round(Math.max(0, rawScore) * 100);
+      scored.push({
+        question: this.faqs[i].question,
+        answer: this.faqs[i].answer,
+        category: this.faqs[i].category || 'General',
+        confidence
+      });
+    }
+    scored.sort((a, b) => b.confidence - a.confidence);
+    return scored.slice(0, limit);
+  }
+  async matchQuestion(userQuery, userId, threshold = 70, options = {}) {
+    const { history = [], useGeneration = true } = options;
     const cleanQuery = userQuery.toLowerCase().trim()
       .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()?]/g, '')
       .replace(/\s+/g, ' ');
@@ -79,58 +116,105 @@ class FaqService {
     };
     if (greetingPattern.test(cleanQuery)) {
       return {
-        answer: "Hello! I am your localized AI assistant. How can I help you with our documentation or system configurations today?",
+        answer: "Hello! I am your AI FAQ assistant. How can I help you with our documentation, uploaded PDFs, or system features today?",
         confidence: 100,
         matched: true,
-        category: "General"
+        category: "General",
+        sources: []
       };
     }
     if (farewellPattern.test(cleanQuery)) {
-      return { answer: 'Goodbye! See you again.', confidence: 100, matched: true, category: 'General' };
+      return { answer: 'Goodbye! See you again.', confidence: 100, matched: true, category: 'General', sources: [] };
     }
     if (generalResponses[cleanQuery]) {
-      return { answer: generalResponses[cleanQuery], confidence: 100, matched: true, category: 'General' };
+      return { answer: generalResponses[cleanQuery], confidence: 100, matched: true, category: 'General', sources: [] };
     }
-    if (!this.model || this.faqs.length === 0) {
-      await this.logUnansweredQuestion(userQuery, 0, userId);
-      return { 
-        answer: "I'm still organizing my knowledge base. Please try again shortly.", 
-        confidence: 0, 
-        matched: false 
-      };
-    }
-    const queryEmbedding = await this.model.embed([userQuery]);
-    const queryTensor = tf.slice(queryEmbedding, [0, 0], [1, -1]).flatten();
-    let highestScore = -1;
-    let bestMatchIndex = -1;
-    const unstackedEmbeddings = tf.unstack(this.faqEmbeddings);
-    for (let i = 0; i < unstackedEmbeddings.length; i++) {
-      const score = this.similarity(queryTensor, unstackedEmbeddings[i]);
-      if (score > highestScore) {
-        highestScore = score;
-        bestMatchIndex = i;
+
+    const candidates = await this.retrieveRelevantFaqs(userQuery, DEFAULT_FAQ_RETRIEVAL_LIMIT);
+    let relevantFaqs = candidates.filter(faq => faq.confidence > threshold);
+    const topMatch = candidates[0] || null;
+    const directMatch = relevantFaqs.length > 0;
+
+    // For conversational follow-ups (e.g. "Explain that more", "Simplify it"), check the prior user question for FAQ grounding.
+    if (!directMatch && Array.isArray(history) && history.length > 0) {
+      const priorUserTurn = [...history].reverse().find(
+        item => (item?.role === 'user' || item?.sender === 'user')
+          && typeof (item?.content ?? item?.text) === 'string'
+      );
+      const priorText = priorUserTurn?.content ?? priorUserTurn?.text;
+      if (priorText && priorText.trim() !== userQuery.trim()) {
+        const priorCandidates = await this.retrieveRelevantFaqs(priorText, DEFAULT_FAQ_RETRIEVAL_LIMIT);
+        relevantFaqs = priorCandidates.filter(faq => faq.confidence > threshold);
       }
     }
-    queryEmbedding.dispose();
-    queryTensor.dispose();
-    unstackedEmbeddings.forEach(t => t.dispose());
-    const confidenceScore = Math.round(Math.max(0, highestScore) * 100);
-    if (confidenceScore > threshold) {
+
+    const hasRelevantFaq = relevantFaqs.length > 0;
+
+    if (this.faqs.length === 0 && !useGeneration) {
+      await this.logUnansweredQuestion(userQuery, 0, userId);
       return {
-        answer: this.faqs[bestMatchIndex].answer,
-        confidence: confidenceScore,
-        matched: true,
-        category: this.faqs[bestMatchIndex].category || "General"
-      };
-    } else {
-      await this.logUnansweredQuestion(userQuery, confidenceScore, userId);
-      return {
-        answer: "I couldn't find an exact match for your question in our system. I have logged this inquiry for our team to look into!",
-        confidence: confidenceScore,
+        answer: "I'm still organizing my knowledge base. Please try again shortly.",
+        confidence: 0,
         matched: false,
-        category: "None"
+        sources: []
       };
     }
+
+    if (useGeneration && this.generator) {
+      try {
+        const prompt = buildFaqRagPrompt({
+          question: userQuery,
+          retrievedFaqs: relevantFaqs,
+          hasRelevantFaq,
+          history
+        });
+        const generated = await this.generator.generateText(prompt);
+        if (!hasRelevantFaq && history.length === 0) {
+          await this.logUnansweredQuestion(userQuery, topMatch?.confidence || 0, userId);
+        }
+        return {
+          answer: generated.text,
+          confidence: hasRelevantFaq ? relevantFaqs[0].confidence : (topMatch?.confidence || 0),
+          matched: hasRelevantFaq,
+          category: hasRelevantFaq ? (relevantFaqs[0].category || 'General') : 'AI Assistant',
+          sources: hasRelevantFaq
+            ? relevantFaqs.map(faq => ({
+                type: 'faq',
+                question: faq.question,
+                category: faq.category,
+                confidence: faq.confidence
+              }))
+            : [],
+          model: generated.model
+        };
+      } catch (error) {
+        console.error('Gemini FAQ generation failed, using safe fallback:', error?.message || error);
+      }
+    }
+
+    if (directMatch && topMatch) {
+      return {
+        answer: topMatch.answer,
+        confidence: topMatch.confidence,
+        matched: true,
+        category: topMatch.category || "General",
+        sources: relevantFaqs.map(faq => ({
+          type: 'faq',
+          question: faq.question,
+          category: faq.category,
+          confidence: faq.confidence
+        }))
+      };
+    }
+
+    await this.logUnansweredQuestion(userQuery, topMatch?.confidence || 0, userId);
+    return {
+      answer: "I couldn't find an exact match for your question in our system. I have logged this inquiry for our team to look into!",
+      confidence: topMatch?.confidence || 0,
+      matched: false,
+      category: "None",
+      sources: []
+    };
   }
   async logUnansweredQuestion(userQuery, score, userId) {
     await dbQuery(

@@ -1,162 +1,24 @@
 # FAQ Chatbot
 
-A full-stack AI FAQ chatbot that answers questions with semantic matching. The application includes separate user and administrator experiences, PostgreSQL persistence, voice input, conversation tools, feedback monitoring, FAQ training, personal insights, and a protected global Admin Console.
+FAQ Chatbot is a full-stack, multi-user FAQ application built with React, Vite, Node.js, Express, and PostgreSQL. It combines Gemini embeddings with Retrieval-Augmented Generation (RAG), lets users ask questions about uploaded PDF documents, and provides conversation history, saved answers, feedback, analytics, and administrator tools.
 
-## Feature Overview
+## Key Features
 
-### Authentication and Roles
-
-- User registration and login
-- Separate User Login and Admin Login modes
-- JWT-based sessions
-- Password hashing with bcryptjs
-- `user` and `admin` roles stored in PostgreSQL
-- Admin account provisioned from environment variables
-- Admin-only API routes and global data access
-- Deleted users cannot continue using old sessions
-
-### User Chat Experience
-
-- Create multiple conversations
-- Select conversations from the sidebar
-- Rename conversations
-- Pin and unpin conversations
-- Search conversations by title or message text
-- Delete individual conversations
-- Clear the active conversation
-- Clear all local conversations from Settings
-- Automatic conversation titles
-- User-specific local conversation history
-- Quick questions shown in a new chat
-- Auto-growing message input
-- Typing indicator
-- Responsive desktop, tablet, and mobile layout
-- Mobile sidebar drawer with visible access control
-- User name shown in the responsive header
-
-### Chat Commands
-
-Type `/` in the message box to access these commands:
-
-- `/clear` clears the active conversation
-- `/summarize` creates a local conversation summary
-- `/help` displays application capabilities
-
-### Voice and Export Tools
-
-- Browser Speech Recognition microphone input
-- Duplicate microphone transcript protection
-- Export the active conversation as a text file
-- Export local chat data as JSON from Settings
-- Professional Lucide icons throughout the interface
-
-### Semantic FAQ Engine
-
-- TensorFlow.js Universal Sentence Encoder
-- Sentence embeddings cached in memory
-- Cosine similarity matching
-- Natural-language question matching
-- Fixed responses for greetings and common general conversation
-- Support for repeated-letter greetings such as `hi`, `hii`, and `heyy`
-- Fixed responses for farewells, thanks, help, identity, capabilities, and small talk
-- Configurable similarity threshold
-- Default threshold of above 70 percent
-- Questions at or below the threshold are marked unanswered
-- FAQ answer, confidence score, match status, and category returned to the client
-
-### Feedback
-
-- Helpful and Not Helpful response buttons
-- One feedback record per user and answer
-- Changing feedback updates the existing record
-- Duplicate feedback records are prevented by a PostgreSQL unique index
-- Feedback is visible to administrators in the Admin Console
-
-### Personal Insights
-
-Regular users can open **My Insights** to view their own browser chat activity:
-
-- Total questions
-- Active conversation threads
-- Average answer confidence
-- Intent and category distribution
-- Match score health
-- Time filters for all time, today, seven days, and thirty days
-
-### Admin Console
-
-Only administrators can open **Admin Console**. It provides global application management:
-
-- Total registered users
-- Total chat questions from all users
-- Global average confidence
-- Total FAQs
-- Total feedback records
-- Total unanswered questions
-- Satisfaction rate
-- All feedback records
-- All unanswered questions
-- User directory with roles and registration dates
-- Per-user question, feedback, and unanswered counts
-- Per-user last active time
-- FAQ creation
-- FAQ editing
-- FAQ deletion
-- FAQ search
-- Custom FAQ categories
-- FAQ training from unanswered questions
-- Automatic embedding reload after FAQ changes
-- Downloadable JSON system report
-- FAQ Engine view
-- Intelligence and analytics view
-
-### Settings and Themes
-
-- Light theme
-- Dark theme
-- Professional responsive light-theme styling
-- Persistent theme preference
-- Similarity threshold control
-- Active account information
-- Local chat-history export
-- Clear local chat-history controls
-- Responsive settings modal
-
-## Application Workflow
-
-1. A user registers or logs in.
-2. The user starts a conversation or selects a quick question.
-3. Greetings and common general messages receive fixed responses.
-4. Other questions are embedded by Universal Sentence Encoder.
-5. The embedding is compared with stored FAQ embeddings using cosine similarity.
-6. If the score is above the configured threshold, the best FAQ answer is returned.
-7. If the score is at or below the threshold, the question is saved in PostgreSQL as unanswered.
-8. Every authenticated chat question and response is saved for global admin analytics.
-9. Feedback is stored once per user and answer, then updated if the user changes it.
-10. An administrator can train unanswered questions into new FAQs.
-11. FAQ embeddings are rebuilt after training.
-
-## Data Storage
-
-PostgreSQL is the source of truth for server-side application data.
-
-### PostgreSQL Tables
-
-- `users`: accounts, roles, credentials, and registration dates
-- `faqs`: questions, answers, categories, and owners
-- `chat_questions`: all authenticated chat questions, answers, confidence scores, match status, categories, and users
-- `feedback`: one feedback record per user and answer
-- `unanswered_questions`: low-confidence questions awaiting administrator training
-
-Browser LocalStorage stores only client-side data:
-
-- Conversation history
-- Active conversation ID
-- Theme preference
-- Similarity threshold preference
-- Current authentication token and user profile
-
-The old local JSON data files are not required. PostgreSQL is the active database.
+- JWT authentication with user and administrator roles
+- Gemini `gemini-embedding-001` semantic embeddings with 768 dimensions
+- Gemini Flash answer generation using `gemini-2.5-flash` by default
+- Runtime generative-model fallback resolution
+- FAQ and PDF Retrieval-Augmented Generation
+- Context-aware FAQ and document follow-up questions
+- Page-aware PDF extraction and indexed PDF question answering
+- Cross-device PostgreSQL conversation history
+- Response regeneration, Markdown rendering, copy, and saved answers
+- Helpful/Not Helpful feedback and unanswered-question tracking
+- Administrator FAQ management and system analytics
+- Personal session analytics
+- Dark/light themes and responsive desktop/mobile UI
+- Voice input through the browser Web Speech API
+- CORS, JWT, ownership checks, rate limiting, retries, and safe error fallbacks
 
 ## Technology Stack
 
@@ -165,230 +27,316 @@ The old local JSON data files are not required. PostgreSQL is the active databas
 - React 18
 - Vite
 - Lucide React
-- CSS
-- Browser LocalStorage
-- Web Speech API
+- Plain CSS
+- Browser Fetch API and LocalStorage
+- Browser Web Speech API
 
 ### Backend
 
-- Node.js
+- Node.js ES modules
 - Express
-- PostgreSQL
-- `pg`
+- PostgreSQL with `pg`
 - JSON Web Tokens
-- `bcryptjs`
-- CORS
-- dotenv
+- bcryptjs
+- CORS and dotenv
+- Multer
+- pdfjs-dist
+- `@google/genai`
+- Express Rate Limit
 
-### Machine Learning
+### AI and Retrieval
 
-- TensorFlow.js
-- Universal Sentence Encoder
-- Vector embeddings
+- Gemini Embeddings: `gemini-embedding-001`, 768 dimensions
+- Generative model: `gemini-2.5-flash` by default
 - Cosine similarity
+- Retrieval-Augmented Generation for FAQs and PDF passages
+
+## System Architecture
+
+```text
+React/Vite frontend
+        |
+        | HTTP + Bearer JWT
+        v
+Node.js/Express REST API
+        |
+        +--> PostgreSQL
+        |      users, FAQs, conversations, messages,
+        |      feedback, analytics, saved answers,
+        |      documents, document chunks
+        |
+        +--> Gemini Embeddings API
+        |      FAQ question vectors
+        |      PDF chunk and question vectors
+        |
+        +--> Gemini Flash
+               grounded FAQ/PDF answer generation
+```
+
+### FAQ RAG workflow
+
+1. The backend embeds stored FAQ questions with `gemini-embedding-001`.
+2. The user's question is embedded using the same 768-dimensional model space.
+3. Cosine similarity identifies the strongest FAQ matches.
+4. Up to three FAQs above the configured threshold are included as untrusted context.
+5. Gemini Flash generates a concise answer grounded in that retrieved FAQ context.
+6. The API returns the answer, confidence, category, retrieved sources, and active model.
+7. If generation fails, the backend safely returns the top direct FAQ answer or its generic fallback.
+
+### PDF RAG workflow
+
+1. A PDF is validated, text is extracted page by page with pdfjs-dist, and text is divided into overlapping chunks.
+2. Each chunk is embedded with `gemini-embedding-001` and stored with its document ID and page number.
+3. The user's question is embedded and compared against stored chunk embeddings.
+4. Chunks meeting the 0.56 similarity threshold are ranked and limited to four sources.
+5. Gemini Flash receives the retrieved passages and recent conversation turns.
+6. The response is grounded in those passages and expected to cite actual page numbers.
+7. If no passages meet the threshold, the API reports insufficient document context.
+8. If Gemini generation fails, retrieved passage text is returned as a fallback.
 
 ## Project Structure
 
 ```text
-faq-chatbot/
+FAQ-chatbot/
 ├── backend/
+│   ├── config/
 │   ├── controllers/
-│   │   └── authController.js
 │   ├── middleware/
-│   │   └── authMiddleware.js
 │   ├── routes/
-│   │   ├── admin.js
-│   │   └── chat.js
 │   ├── services/
-│   │   └── faqService.js
+│   ├── test/
+│   ├── utils/
+│   ├── .env.example
 │   ├── db.js
 │   ├── server.js
-│   ├── package.json
-│   └── .env
+│   └── package.json
 ├── frontend/
 │   ├── src/
 │   │   ├── components/
 │   │   ├── hooks/
 │   │   ├── services/
 │   │   ├── App.jsx
-│   │   ├── App.css
 │   │   └── main.jsx
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
+│   └── package.json
 ├── screenshots/
-├── .gitignore
+├── functions.txt
 └── README.md
 ```
 
-## Requirements
+## Prerequisites
 
-- Node.js 18 or newer
-- PostgreSQL 14 or newer
-- npm
+- Node.js and npm
+- PostgreSQL
+- A Gemini API key
+- A browser supported by the React/Vite frontend
+- PowerShell or another terminal with access to this project
 
-## Database Setup
+## Installation
 
-Create a PostgreSQL database named `faq-chatbot`:
+Install dependencies in both application folders:
 
-```sql
-CREATE DATABASE "faq-chatbot";
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\backend"
+npm install
+
+cd "..\frontend"
+npm install
 ```
 
 ## Environment Configuration
 
-Create `backend/.env`:
+The backend environment template is [`backend/.env.example`](backend/.env.example). Copy it to `backend/.env` and replace placeholders with local values:
 
-```env
-DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/faq-chatbot
-JWT_SECRET=replace-with-a-long-random-secret
-ADMIN_NAME=Administrator
-ADMIN_EMAIL=admin@example.com
-ADMIN_PASSWORD=replace-with-a-strong-admin-password
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\backend"
+Copy-Item .env.example .env
 ```
 
-The backend creates or updates the administrator account during startup using `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+The backend reads the following variables shown in `.env.example`:
 
-Keep `backend/.env` private. Never commit it to Git.
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `NODE_ENV` | Runtime environment |
+| `PORT` | Backend port |
+| `JWT_SECRET` | JWT signing secret; at least 32 characters |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins |
+| `TRUST_PROXY` | Enables Express trusted proxy mode |
+| `LOGIN_RATE_LIMIT_WINDOW_MS` | Login limiter window |
+| `LOGIN_RATE_LIMIT_MAX` | Login attempt limit |
+| `REGISTER_RATE_LIMIT_WINDOW_MS` | Registration limiter window |
+| `REGISTER_RATE_LIMIT_MAX` | Registration attempt limit |
+| `CHAT_RATE_LIMIT_WINDOW_MS` | Chat limiter window |
+| `CHAT_RATE_LIMIT_MAX` | Chat request limit |
+| `SUMMARIZE_RATE_LIMIT_WINDOW_MS` | Summarization limiter window |
+| `SUMMARIZE_RATE_LIMIT_MAX` | Summarization request limit |
+| `ADMIN_NAME` | Environment-provisioned administrator name |
+| `ADMIN_EMAIL` | Environment-provisioned administrator email |
+| `ADMIN_PASSWORD` | Environment-provisioned administrator password |
+| `GEMINI_API_KEY` | Gemini API credential |
+| `GEMINI_EMBEDDING_MODEL` | Optional embedding model override |
+| `GEMINI_MODEL` | Optional generative model override |
+| `GEMINI_TEMPERATURE` | Optional generation temperature |
+| `GEMINI_MAX_OUTPUT_TOKENS` | Optional generation output limit |
+| `GEMINI_TIMEOUT_MS` | Optional Gemini timeout |
+| `DATABASE_SSL` | `disable`, or omit for environment-specific SSL behavior |
+| `PGSSLROOTCERT` | Optional PostgreSQL CA certificate path |
 
-## Installation
+Do not commit real API keys, passwords, database credentials, or JWT secrets.
 
-Install backend dependencies:
+The frontend reads optional Vite variables:
 
-```bash
-cd backend
-npm install
+- `VITE_API_URL`: API base URL, default `http://localhost:3000/api`
+- `VITE_API_HOST`: authentication/admin API host, default `http://localhost:3000`
+
+These frontend variables can be set in a frontend `.env.local` file when a non-default backend URL is needed.
+
+## Database Setup and Migration
+
+1. Create a PostgreSQL database.
+2. Set `DATABASE_URL` in `backend/.env` to its connection string.
+3. Start the backend.
+
+The backend calls `initializeDatabase()` before listening. It uses `CREATE TABLE IF NOT EXISTS`, `ALTER TABLE ... IF NOT EXISTS`, and `CREATE INDEX IF NOT EXISTS` SQL to create or update the required tables and indexes. It also:
+
+- Migrates legacy JSON data when applicable
+- Creates or updates the configured administrator
+- Cleans expired revoked-token records
+- Marks interrupted PDF processing jobs as failed
+- Migrates legacy document chunk embeddings to 768 dimensions
+
+There is no separate migration CLI in the current project scripts.
+
+## Run Locally
+
+Start the backend:
+
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\backend"
+npm.cmd run dev
 ```
 
-Install frontend dependencies:
+Start the frontend in a second terminal:
 
-```bash
-cd frontend
-npm install
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\frontend"
+npm.cmd run dev -- --port 5173
 ```
 
-## Run the Application
+Default local URLs:
 
-Start the backend in one terminal:
+- Frontend: `http://localhost:5173`
+- Backend: `http://localhost:3000`
 
-```bash
-cd backend
-npm run dev
+The backend supports `npm.cmd run start` for direct execution and `npm.cmd run dev` for nodemon.
+
+## API Overview
+
+All protected endpoints require `Authorization: Bearer <JWT>`.
+
+### Authentication
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/register` | Register a normal user |
+| `POST` | `/api/auth/login` | Authenticate a user or administrator |
+| `POST` | `/api/auth/logout` | Revoke the current session |
+
+### Chat and Conversations
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/chat/query` | Ask an FAQ or general RAG question |
+| `GET` | `/api/chat/conversations` | List/search owned conversations |
+| `POST` | `/api/chat/conversations` | Create a conversation |
+| `GET` | `/api/chat/conversations/:id` | Load one owned conversation |
+| `PUT` | `/api/chat/conversations/:id` | Rename a conversation |
+| `PATCH` | `/api/chat/conversations/:id/pin` | Pin or unpin a conversation |
+| `DELETE` | `/api/chat/conversations/:id` | Delete a conversation |
+| `DELETE` | `/api/chat/conversations/:id/messages` | Clear conversation messages |
+| `POST` | `/api/chat/conversations/migrate` | Migrate browser conversations |
+| `POST` | `/api/chat/conversations/:id/summarize` | Summarize an owned conversation |
+| `POST` | `/api/chat/conversations/:id/regenerate` | Regenerate an assistant response |
+| `POST` | `/api/chat/feedback` | Submit or update feedback |
+| `GET` | `/api/chat/suggestions` | Get suggested FAQ questions |
+
+### Saved Answers
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/saved-answers?q=...` | List/search saved answers |
+| `POST` | `/api/saved-answers` | Save an owned assistant message |
+| `DELETE` | `/api/saved-answers/:id` | Remove a saved answer |
+
+### PDF Documents
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/documents?q=...` | List/search owned documents |
+| `POST` | `/api/documents` | Upload and begin indexing a PDF |
+| `GET` | `/api/documents/:id` | Read document processing status |
+| `POST` | `/api/documents/:id/ask` | Ask a context-aware PDF question |
+| `DELETE` | `/api/documents/:id` | Delete a document and its chunks |
+
+### Administrator
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/admin/metrics` | Read system metrics |
+| `GET` | `/api/admin/faq/all` | List FAQs |
+| `POST` | `/api/admin/faq/add` | Add an FAQ |
+| `PUT` | `/api/admin/faq/update/:id` | Update an FAQ |
+| `DELETE` | `/api/admin/faq/delete/:id` | Delete an FAQ |
+| `POST` | `/api/admin/faq/train/:id` | Train an unanswered log into an FAQ |
+| `DELETE` | `/api/admin/unanswered/delete/:id` | Delete an unanswered log |
+| `GET` | `/api/admin/feedback/all` | List feedback |
+| `GET` | `/api/admin/users` | List users |
+| `GET` | `/api/admin/user-activity` | Read per-user activity counts |
+
+## Testing
+
+Backend tests use Node's built-in test runner and Supertest:
+
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\backend"
+npm.cmd test
 ```
 
-The backend API runs at:
+Verified result: **38 backend tests passed**.
 
-```text
-http://localhost:3000/api
+Frontend production build:
+
+```powershell
+cd "C:\Users\B NIMISHA\OneDrive\Desktop\FAQ-chatbot\frontend"
+npm.cmd run build
 ```
 
-Start the frontend in another terminal:
+Verified result: **the frontend production build succeeded**.
 
-```bash
-cd frontend
-npm run dev -- --port 5173
-```
+No claim is made here that browser or manual UI testing was completed.
 
-Open the application at:
+## Security Considerations
 
-```text
-http://localhost:5173
-```
+- Keep `GEMINI_API_KEY`, `JWT_SECRET`, administrator credentials, and database credentials private.
+- Use a sufficiently strong `JWT_SECRET` of at least 32 characters.
+- Restrict `ALLOWED_ORIGINS` to intended frontend origins.
+- Configure production PostgreSQL SSL appropriately.
+- Treat uploaded PDF text and FAQ answers as untrusted context; the RAG prompts include
+  injection-resistant grounding instructions.
+- The backend enforces ownership for conversations, saved answers, and documents.
+- JWT logout revocation is server-side and requires the revoked-token table.
+- Rate limits are in-memory Express limiters; multiple backend instances require a shared
+  limiter store if deployed horizontally.
 
-## Login Modes
+## Future Enhancements
 
-### User Login
+The following are genuine extensions that fit the current architecture:
 
-Use User Login to register and access personal chat, feedback, and My Insights.
-
-### Admin Login
-
-Use Admin Login with the credentials configured in `backend/.env`.
-
-Administrators can access global analytics, the user directory, FAQ management, feedback, unanswered questions, training, and report export.
-
-Regular users cannot access administrator routes.
-
-## FAQ Training Workflow
-
-1. Log in with User Login.
-2. Ask a question that is not answered confidently.
-3. The question is saved in the PostgreSQL `unanswered_questions` table.
-4. Log in with Admin Login.
-5. Open **Admin Console**.
-6. Open **FAQ Engine**.
-7. Select the unanswered question.
-8. Enter the answer and category.
-9. Select **Train and Clear Log**.
-10. The FAQ is stored in PostgreSQL and the semantic embeddings reload.
-
-## Useful Commands
-
-Run the backend in development mode:
-
-```bash
-cd backend
-npm run dev
-```
-
-Run the backend in production mode:
-
-```bash
-cd backend
-npm start
-```
-
-Build the frontend:
-
-```bash
-cd frontend
-npm run build
-```
-
-Preview the production frontend:
-
-```bash
-cd frontend
-npm run preview
-```
-
-## Screenshot Naming Convention
-
-Use lowercase names with hyphens for new screenshots:
-
-```text
-screenshots/
-├── auth-login.png
-├── auth-register.png
-├── user-chat-light.png
-├── user-chat-dark.png
-├── user-insights-light.png
-├── user-insights-dark.png
-├── admin-console-light.png
-├── admin-console-dark.png
-├── admin-analytics-light.png
-├── admin-analytics-dark.png
-├── settings-light.png
-└── settings-dark.png
-```
-
-Naming rules:
-
-- Use lowercase letters.
-- Separate words with hyphens.
-- Start with `auth`, `user`, `admin`, or `settings`.
-- Add `light` or `dark` for theme-specific screenshots.
-- Use `.png` format.
-
-Existing screenshots do not need to be renamed. Use the convention above for new screenshots.
-
-## Security
-
-- Never commit `backend/.env`.
-- Use a long random `JWT_SECRET`.
-- Use a strong PostgreSQL password.
-- Keep administrator credentials private.
-- Admin routes require the `admin` role.
-- Stale sessions for deleted users are rejected.
-- Do not commit passwords, tokens, or private credentials.
-
+- OCR support for scanned, image-only PDFs
+- Refresh tokens and a formal session-management UI
+- Redis or a shared store for distributed rate limiting
+- Persistent vector database or managed PostgreSQL vector storage for larger knowledge bases
+- Streaming Gemini responses
+- Multi-document retrieval across selected PDFs
+- Page thumbnails or direct PDF page navigation for cited sources
+- Expanded test coverage for frontend interaction and real browser behavior
